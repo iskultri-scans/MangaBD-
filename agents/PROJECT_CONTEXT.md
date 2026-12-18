@@ -239,3 +239,13 @@ The current repository is the source of truth.
 Do not rely on memory of earlier versions of MangaBD.
 
 Inspect the actual current implementation.
+
+---
+
+## 14. Canonical Notebook (2026-12-17)
+
+`MangaBD_V12.ipynb` is now the single canonical notebook on `main`
+(renamed from `MangaBD_V12_MAIN.ipynb`; the legacy
+`MangaBD_V12_ipynb_txt.ipynb (3).txt`, `scripts/`, `samples/`,
+`S007_mangabd005_02.zip`, and `m006_bench/` were removed in the same
+cleanup commit and remain preserved in git history).
