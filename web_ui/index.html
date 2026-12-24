@@ -159,6 +159,37 @@
     transition:opacity .25s ease,transform .25s ease;background:#18181f;border:1px solid var(--border-strong);color:var(--text);
     border-radius:999px;padding:10px 18px;font-size:13px;font-weight:600;box-shadow:0 10px 30px rgba(0,0,0,0.5);max-width:92vw;text-align:center}
   #toast.show{opacity:1;transform:translate(-50%,0)}
+  /* connection banner */
+  .connbanner{position:sticky;top:60px;z-index:15;display:flex;align-items:center;gap:10px;padding:9px 14px;
+    background:rgba(245,158,11,0.14);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-bottom:1px solid rgba(245,158,11,0.35);color:#fcd34d;font-size:13px;font-weight:600}
+  .connbanner[hidden]{display:none}
+  .connbanner button{margin-left:auto;width:auto;padding:7px 14px;font-size:12.5px;background:var(--amber-soft);
+    border:1px solid rgba(245,158,11,0.45);color:#fcd34d;border-radius:999px;cursor:pointer;font-weight:700}
+  /* lightbox + confirm modal */
+  .lb{position:fixed;inset:0;z-index:60;background:rgba(5,5,7,0.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    display:flex;flex-direction:column}
+  .lb[hidden]{display:none}
+  .lb-top{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border)}
+  .lb-top .mono{font-size:12.5px;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .iconbtn{width:36px;height:36px;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;
+    border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text);cursor:pointer;padding:0}
+  .iconbtn svg{width:18px;height:18px}
+  .iconbtn:disabled{opacity:.35}
+  .lb-imgwrap{flex:1;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:10px}
+  .lb-imgwrap img{width:100%;height:auto;border-radius:8px}
+  .lb-bot{display:flex;align-items:center;gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--border)}
+  .lb-bot .mono{font-size:12px;color:var(--text-secondary)}
+  .lb-export{width:auto;margin:0 0 0 auto;padding:10px 16px;text-decoration:none}
+  .confirm-card{margin:auto;width:min(92vw,420px);background:var(--bg-elevated);border:1px solid var(--border-strong);
+    border-radius:var(--radius-lg);padding:20px;box-shadow:0 20px 60px rgba(0,0,0,0.55)}
+  .confirm-card h3{margin:0 0 6px;font-size:16px}
+  /* filter chips */
+  .chips{display:flex;gap:6px;margin-bottom:12px}
+  .chip{border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-secondary);
+    font-size:12px;font-weight:650;padding:7px 14px;border-radius:999px;cursor:pointer}
+  .chip.on{background:var(--accent-soft);color:var(--accent-hover);border-color:rgba(99,102,241,0.4)}
+  .seg button{padding:5px 12px;font-size:11.5px}
 </style>
 </head>
 <body>
@@ -173,6 +204,7 @@
     </div>
     <div class="pill" id="connPill"><span class="dot"></span><span id="connText">Online</span></div>
   </header>
+  <div id="connBanner" class="connbanner" hidden><span>Connection lost — retrying...</span><button id="btnRetry">Retry</button></div>
 
   <section id="tab-upload" class="on">
     <div class="metrics">
@@ -243,8 +275,13 @@
       </div>
     </div>
     <div class="card">
-      <div style="display:flex;align-items:center;gap:8px"><h3 style="margin:0">Live Output</h3><span class="badge neutral" id="runBadge" style="margin-left:auto">Idle</span></div>
-      <div class="progbar-top"><span id="progText">Ready.</span><span id="progPct">0%</span></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Live Output</h3>
+        <span class="seg" style="margin-left:auto">
+          <button id="logAll" class="on">All</button><button id="logErr">Errors</button>
+        </span>
+        <button class="iconbtn" id="btnLogCopy" title="Copy log" aria-label="Copy log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v2"/></svg></button>
+        <span class="badge neutral" id="runBadge">Idle</span></div>
+      <div class="progbar-top"><span id="progText">Ready.</span><span><span class="mut" id="updAgo" style="font-size:11px;margin-right:8px"></span><span id="progPct">0%</span></span></div>
       <div class="track"><div id="progFill"></div></div>
       <div id="log">…</div>
     </div>
@@ -256,6 +293,11 @@
       <div class="seg" style="margin-left:auto">
         <button id="segFinal" class="on">Final</button><button id="segOrig">Original</button>
       </div>
+    </div>
+    <div class="chips" id="filterChips">
+      <button class="chip on" data-filter="all">All</button>
+      <button class="chip" data-filter="done">Done</button>
+      <button class="chip" data-filter="failed">Failed</button>
     </div>
     <div class="pgrid" id="pageGrid"></div>
     <p class="mut" id="previewEmpty">No pages yet — upload + run first.</p>
@@ -293,6 +335,34 @@
     <button data-tab="tab-preview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>Preview</button>
     <button data-tab="tab-export"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Export</button>
   </nav>
+
+  <div id="lightbox" class="lb" hidden>
+    <div class="lb-top">
+      <span id="lbName" class="mono"></span>
+      <div class="seg" style="margin-left:auto">
+        <button id="lbSegFinal">Final</button><button id="lbSegOrig">Original</button>
+      </div>
+      <button class="iconbtn" id="lbClose" aria-label="Close"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </div>
+    <div class="lb-imgwrap"><img id="lbImg" alt=""></div>
+    <div class="lb-bot">
+      <button class="iconbtn" id="lbPrev" aria-label="Previous page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></button>
+      <span id="lbPos" class="mono"></span>
+      <button class="iconbtn" id="lbNext" aria-label="Next page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></button>
+      <a class="btn primary lb-export" id="lbExport" href="#">Export .LIPI</a>
+    </div>
+  </div>
+
+  <div id="confirmModal" class="lb" hidden>
+    <div class="confirm-card">
+      <h3>New Session enabled</h3>
+      <p class="mut">New Session is enabled — cached outputs will be cleared.</p>
+      <div class="btnrow">
+        <button class="btn" id="cfCancel">Cancel</button>
+        <button class="btn primary" id="cfOk">Continue</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toast" role="status"></div>
 </div>
@@ -344,6 +414,7 @@ document.querySelectorAll("nav button").forEach(function (b) {
     document.querySelectorAll("section").forEach(function (x) { x.classList.remove("on"); });
     b.classList.add("on");
     document.getElementById(b.dataset.tab).classList.add("on");
+    try { localStorage.setItem("mbd_tab", b.dataset.tab); } catch (e) {}
     loadStatus();
   };
 });
@@ -388,6 +459,25 @@ var renderSwNew = bindSwitch("swNew", function (v) {
   return document.getElementById("togNewState").value === "1";
 });
 function swVal(id) { return document.getElementById(id).classList.contains("on"); }
+function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function savePrefsLocal() {
+  lsSet("mbd_som_url", document.getElementById("somUrl").value.trim());
+  lsSet("mbd_som_model", document.getElementById("somModel").value.trim());
+  lsSet("mbd_enable_som", swVal("swSom") ? "1" : "0");
+  lsSet("mbd_one_pass_mode", swVal("swPass") ? "1" : "0");
+}
+function restorePrefsLocal() {
+  var u = lsGet("mbd_som_url"), m = lsGet("mbd_som_model");
+  if (u) document.getElementById("somUrl").value = u;
+  if (m) document.getElementById("somModel").value = m;
+  if (lsGet("mbd_enable_som") !== "") { document.getElementById("togSomState").value = lsGet("mbd_enable_som"); renderSwSom(); }
+  if (lsGet("mbd_one_pass_mode") !== "") { document.getElementById("togPassState").value = lsGet("mbd_one_pass_mode"); renderSwPass(); }
+}
+document.getElementById("somUrl").addEventListener("input", savePrefsLocal);
+document.getElementById("somModel").addEventListener("input", savePrefsLocal);
+["swSom", "swPass"].forEach(function (id) { document.getElementById(id).addEventListener("click", function () { setTimeout(savePrefsLocal, 0); }); });
+restorePrefsLocal();
 /* settings */
 function readSettings() {
   return {
@@ -428,9 +518,21 @@ async function runAction(action) {
     loadStatus();
   } catch (e) { showToast("Run failed: " + e); }
 }
-document.getElementById("btnDetectSom").onclick = function () { runAction("detect_som"); };
+var pendingAction = "";
+function guardedRun(action) {
+  if ((action === "full" || action === "detect_som") && swVal("swNew")) {
+    pendingAction = action;
+    document.getElementById("confirmModal").hidden = false;
+    return;
+  }
+  runAction(action);
+}
+document.getElementById("cfCancel").onclick = function () { document.getElementById("confirmModal").hidden = true; };
+document.getElementById("cfOk").onclick = function () { document.getElementById("confirmModal").hidden = true; if (pendingAction) runAction(pendingAction); };
+document.getElementById("confirmModal").addEventListener("click", function (e) { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
+document.getElementById("btnDetectSom").onclick = function () { guardedRun("detect_som"); };
 document.getElementById("btnInpaintRender").onclick = function () { runAction("inpaint_render"); };
-document.getElementById("btnFull").onclick = function () { runAction("full"); };
+document.getElementById("btnFull").onclick = function () { guardedRun("full"); };
 /* preview segmented */
 function setPreviewMode(m) {
   previewMode = m;
@@ -453,21 +555,130 @@ document.getElementById("btnSingle").onclick = function () {
 };
 /* status polling */
 var lastPagesSig = "", lastLogCount = -1;
+var lastLogLines = [], logFilter = "all";
+function renderLog() {
+  var el = document.getElementById("log");
+  var lines = lastLogLines;
+  if (logFilter === "errors") lines = lines.filter(function (l) { return /error|fail|traceback|warn/i.test(l); });
+  el.textContent = lines.length ? lines.join("\n") : (logFilter === "errors" ? "No error lines." : "…");
+  el.scrollTop = el.scrollHeight;
+}
+async function copyTextToClipboard(txt, msg) {
+  var ta = document.createElement("textarea");
+  ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus(); ta.select();
+  try { ta.setSelectionRange(0, 99999); } catch (e) {}
+  var ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) {}
+  document.body.removeChild(ta);
+  if (ok) { showToast(msg || "Copied"); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(function () { showToast(msg || "Copied"); }, function () { showToast("Selected — tap Copy"); });
+  } else { showToast("Selected — tap Copy"); }
+}
+document.getElementById("logAll").onclick = function () { logFilter = "all"; document.getElementById("logAll").classList.add("on"); document.getElementById("logErr").classList.remove("on"); renderLog(); };
+document.getElementById("logErr").onclick = function () { logFilter = "errors"; document.getElementById("logErr").classList.add("on"); document.getElementById("logAll").classList.remove("on"); renderLog(); };
+document.getElementById("btnLogCopy").onclick = function () { copyTextToClipboard(lastLogLines.join("\n"), "Log copied"); };
 function setPill(mode, text) {
   var pill = document.getElementById("connPill");
   pill.className = "pill" + (mode === "running" ? " running" : mode === "offline" ? " offline" : "");
   document.getElementById("connText").textContent = text;
 }
+var lastPages = [], previewFilter = "all";
+var lbIndex = 0, lbList = [], lbMode = "final";
+function filteredPages() {
+  if (previewFilter === "done") return lastPages.filter(function (p) { return p.status === "rendered"; });
+  if (previewFilter === "failed") return lastPages.filter(function (p) { return p.status === "failed"; });
+  return lastPages;
+}
+function renderPreview() {
+  var list = filteredPages();
+  var grid = document.getElementById("pageGrid");
+  var empty = document.getElementById("previewEmpty");
+  if (!list.length) {
+    grid.innerHTML = "";
+    empty.style.display = "";
+    empty.textContent = previewFilter === "done" ? "No finished pages yet — run the pipeline first."
+      : previewFilter === "failed" ? "No failed pages — all clear."
+      : "No pages yet — upload + run first.";
+    return;
+  }
+  empty.style.display = "none";
+  grid.innerHTML = list.map(function (pg, i) {
+    var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
+    var fin = pg.final_url || "";
+    var showFin = previewMode === "final" && fin;
+    return "<div class=\"pcard\" data-idx=\"" + i + "\"><div class=\"pframe\">" +
+      "<img src=\"" + withToken(showFin ? fin : orig) + "\" data-orig=\"" + withToken(orig) + "\" data-fin=\"" + withToken(fin) + "\">" +
+      "<span class=\"tag\">" + (showFin ? "FINAL" : "ORIG") + "</span></div>" +
+      "<div class=\"pfoot\"><span class=\"fn\" title=\"" + (pg.name || pg.id) + "\">" + (pg.name || pg.id) + "</span>" +
+      "<span class=\"badge" + (pg.status === "rendered" ? " ok" : " neutral") + "\">" + (pg.status || "") + "</span></div></div>";
+  }).join("");
+}
+document.querySelectorAll("#filterChips .chip").forEach(function (ch) {
+  ch.onclick = function () {
+    document.querySelectorAll("#filterChips .chip").forEach(function (x) { x.classList.remove("on"); });
+    ch.classList.add("on");
+    previewFilter = ch.dataset.filter;
+    renderPreview();
+  };
+});
+document.getElementById("pageGrid").addEventListener("click", function (e) {
+  var card = e.target.closest(".pcard");
+  if (card) openLightbox(parseInt(card.dataset.idx || "0", 10) || 0);
+});
+function openLightbox(idx) {
+  lbList = filteredPages();
+  if (!lbList.length) return;
+  lbIndex = Math.max(0, Math.min(idx || 0, lbList.length - 1));
+  lbMode = previewMode;
+  updateLightbox();
+  document.getElementById("lightbox").hidden = false;
+}
+function closeLightbox() { document.getElementById("lightbox").hidden = true; }
+function updateLightbox() {
+  var pg = lbList[lbIndex]; if (!pg) return;
+  var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
+  var fin = pg.final_url || "";
+  var useFin = lbMode === "final" && fin;
+  document.getElementById("lbImg").src = withToken(useFin ? fin : orig);
+  document.getElementById("lbName").textContent = pg.name || pg.id;
+  document.getElementById("lbPos").textContent = (lbIndex + 1) + " / " + lbList.length;
+  document.getElementById("lbSegFinal").classList.toggle("on", lbMode === "final");
+  document.getElementById("lbSegOrig").classList.toggle("on", lbMode === "original");
+  document.getElementById("lbExport").href = withToken("/api/export/single/" + encodeURIComponent(pg.name || pg.id));
+  document.getElementById("lbPrev").disabled = lbIndex <= 0;
+  document.getElementById("lbNext").disabled = lbIndex >= lbList.length - 1;
+}
+document.getElementById("lbClose").onclick = closeLightbox;
+document.getElementById("lbPrev").onclick = function () { if (lbIndex > 0) { lbIndex--; updateLightbox(); } };
+document.getElementById("lbNext").onclick = function () { if (lbIndex < lbList.length - 1) { lbIndex++; updateLightbox(); } };
+document.getElementById("lbSegFinal").onclick = function () { lbMode = "final"; updateLightbox(); };
+document.getElementById("lbSegOrig").onclick = function () { lbMode = "original"; updateLightbox(); };
+document.getElementById("lightbox").addEventListener("click", function (e) { if (e.target === e.currentTarget) closeLightbox(); });
+document.addEventListener("keydown", function (e) {
+  if (document.getElementById("lightbox").hidden) return;
+  if (e.key === "Escape") closeLightbox();
+  else if (e.key === "ArrowLeft") document.getElementById("lbPrev").click();
+  else if (e.key === "ArrowRight") document.getElementById("lbNext").click();
+});
 async function loadStatus() {
   var st;
   try {
     st = await apiJson("/api/status");
   } catch (e) {
+    pollFailures++;
     setPill("offline", "Offline");
     var rb = document.getElementById("runBadge");
     if (!prevRunning) { rb.textContent = "Error"; rb.className = "badge err"; }
+    if (pollFailures >= 2) document.getElementById("connBanner").hidden = false;
+    updateAgo();
     return;
   }
+  pollFailures = 0; lastOkAt = Date.now();
+  document.getElementById("connBanner").hidden = true;
+  updateAgo();
   var running = !!st.running;
   setPill(running ? "running" : "online", running ? "Running" : "Online");
   var badge = document.getElementById("runBadge");
@@ -478,8 +689,10 @@ async function loadStatus() {
   prevRunning = running;
   if (st.settings) {
     var s = st.settings;
-    if (document.activeElement.id !== "somUrl") document.getElementById("somUrl").value = s.url || "";
-    if (document.activeElement.id !== "somModel") document.getElementById("somModel").value = s.model || "";
+    if (document.activeElement.id !== "somUrl") document.getElementById("somUrl").value = s.url || lsGet("mbd_som_url") || "";
+    if (s.url) lsSet("mbd_som_url", s.url);
+    if (document.activeElement.id !== "somModel") document.getElementById("somModel").value = s.model || lsGet("mbd_som_model") || "";
+    if (s.model) lsSet("mbd_som_model", s.model);
     if (document.activeElement.id !== "somKey") document.getElementById("somKey").value = s.key || "";
     document.getElementById("togSomState").value = s.enable_som ? "1" : "0"; renderSwSom();
     document.getElementById("togPassState").value = s.single_pass ? "1" : "0"; renderSwPass();
@@ -496,9 +709,8 @@ async function loadStatus() {
   var log = st.log || [];
   if (log.length !== lastLogCount) {
     lastLogCount = log.length;
-    var el = document.getElementById("log");
-    el.textContent = log.join("\n") || "…";
-    el.scrollTop = el.scrollHeight;
+    lastLogLines = log;
+    renderLog();
   }
   var imgs = st.input_images || [];
   var pages = st.pages || [];
@@ -519,24 +731,33 @@ async function loadStatus() {
   var sig = pages.map(function (x) { return x.id + "|" + x.status; }).join(",");
   if (sig !== lastPagesSig) {
     lastPagesSig = sig;
-    document.getElementById("previewEmpty").style.display = pages.length ? "none" : "";
-    document.getElementById("pageGrid").innerHTML = pages.map(function (pg) {
-      var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
-      var fin = pg.final_url || "";
-      var showFin = previewMode === "final" && fin;
-      return "<div class=\"pcard\"><div class=\"pframe\">" +
-        "<img src=\"" + withToken(showFin ? fin : orig) + "\" data-orig=\"" + withToken(orig) + "\" data-fin=\"" + withToken(fin) + "\">" +
-        "<span class=\"tag\">" + (showFin ? "FINAL" : "ORIG") + "</span></div>" +
-        "<div class=\"pfoot\"><span class=\"fn\" title=\"" + (pg.name || pg.id) + "\">" + (pg.name || pg.id) + "</span>" +
-        "<span class=\"badge" + (pg.status === "rendered" ? " ok" : " neutral") + "\">" + (pg.status || "") + "</span></div></div>";
-    }).join("");
+    lastPages = pages;
+    renderPreview();
   }
   document.getElementById("dlLipi").href = withToken("/api/export/lipi");
   document.getElementById("dlPng").href = withToken("/api/export/png");
   document.getElementById("dlSidecars").href = withToken("/api/export/sidecars");
 }
-loadStatus();
-setInterval(loadStatus, 2500);
+var pollFailures = 0, lastOkAt = 0;
+function updateAgo() {
+  var el = document.getElementById("updAgo");
+  if (!el) return;
+  el.textContent = lastOkAt ? ("Updated " + Math.floor((Date.now() - lastOkAt) / 1000) + "s ago") : "Never updated";
+}
+document.getElementById("btnRetry").onclick = function () { loadStatus(); };
+setInterval(updateAgo, 1000);
+try {
+  var _savedTab = localStorage.getItem("mbd_tab");
+  if (_savedTab) {
+    var _tabBtn = document.querySelector('nav button[data-tab="' + _savedTab + '"]');
+    if (_tabBtn) _tabBtn.click();
+  }
+} catch (e) {}
+function schedulePoll() {
+  var delay = pollFailures >= 4 ? 8000 : (pollFailures >= 1 ? 5000 : 2500);
+  setTimeout(async function () { await loadStatus(); schedulePoll(); }, delay);
+}
+loadStatus().then(function () { schedulePoll(); });
 </script>
 </body>
 </html>
