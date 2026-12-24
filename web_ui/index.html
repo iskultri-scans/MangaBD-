@@ -190,6 +190,20 @@
     font-size:12px;font-weight:650;padding:7px 14px;border-radius:999px;cursor:pointer}
   .chip.on{background:var(--accent-soft);color:var(--accent-hover);border-color:rgba(99,102,241,0.4)}
   .seg button{padding:5px 12px;font-size:11.5px}
+  .warnbanner{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:var(--radius);margin-bottom:12px;font-size:13px;font-weight:600;border:1px solid}
+  .warnbanner.warn{background:var(--amber-soft);border-color:rgba(245,158,11,0.4);color:#fcd34d}
+  .warnbanner.err{background:var(--rose-soft);border-color:rgba(244,63,94,0.4);color:#fda4af}
+  .warnbanner[hidden]{display:none}
+  @keyframes indetSlide{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
+  #progFill.indet{width:40% !important;animation:indetSlide 1.1s ease-in-out infinite}
+  details.adv summary{cursor:pointer;font-weight:650;font-size:15px;display:flex;align-items:center;gap:8px;list-style:none}
+  details.adv summary::-webkit-details-marker{display:none}
+  .advrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--border);font-size:14px}
+  .advrow select{width:auto;min-width:150px;margin-left:auto}
+  .advrow input[type="text"]{width:110px;margin-left:auto}
+  .chk{width:20px;height:20px;accent-color:var(--accent);margin-left:auto;flex:0 0 auto}
+  .seg button{padding:5px 12px;font-size:11.5px}
+  #manualText{width:100%;box-sizing:border-box;min-height:92px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -264,16 +278,75 @@
       </div>
     </div>
     <div class="card">
-      <h3>Pipeline Actions</h3>
-      <button class="btn primary" id="btnFull">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>Run Full Pipeline</button>
+      <h3>Step 1 — Detect &amp; OCR / SoM</h3>
+      <p class="mut" style="margin:2px 0 6px">লেখা খুঁজে বের করো — Detect + OCR, অথবা 1-Pass SoM</p>
+      <button class="btn" id="btnDetectOcr">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Detect + OCR (Local)</button>
       <div class="btnrow">
-        <button class="btn" id="btnDetectSom">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Detect + SoM</button>
-        <button class="btn" id="btnInpaintRender">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14.6 17.9-10.7-2.9"/><path d="M9.1 11.9 17.1 3.9a2.8 2.8 0 1 1 4 4l-8.1 8.1"/><path d="M7.1 14.9c-1.7 0-3 1.4-3 3 0 1.3-2.5 1.6-2 2.1 1.1 1.1 2.5 2 4 2 2.2 0 4-1.8 4-4a3 3 0 0 0-3-3.1z"/></svg>Inpaint + Render</button>
+        <button class="btn warn" id="btnDetectSom">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>1-Pass Detect + SoM</button>
+        <button class="btn" id="btnRetryFailed">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Retry Failed</button>
       </div>
     </div>
+    <div class="card">
+      <h3>Step 2 — Translation</h3>
+      <p class="mut" style="margin:2px 0 6px">অনুবাদ করো — .txt ডাউনলোড করে AI-তে পেস্ট করো, অথবা auto-translate</p>
+      <div class="btnrow">
+        <button class="btn" id="btnAiText">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>Download ai_text_export.txt</button>
+        <button class="btn" id="btnAiPayload">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v2"/></svg>AI Copy Payload (.txt)</button>
+      </div>
+      <label class="fld" for="copyScope">Copy scope</label>
+      <select id="copyScope"><option value="all">All pages</option></select>
+      <label class="fld" for="manualFile">Upload translated .txt, or paste below</label>
+      <input type="file" id="manualFile" accept=".txt,text/plain" style="width:100%">
+      <textarea id="manualText" placeholder="[page.jpg:1] English → বাংলা — AI reply paste করো (file না থাকলে এটা ব্যবহার হবে)"></textarea>
+      <button class="btn primary" id="btnManualImport" style="margin-top:10px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>Apply Translation</button>
+      <button class="btn" id="btnTranslate" style="margin-top:8px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>Auto Translate (OpenRouter)</button>
+    </div>
+    <div class="card">
+      <h3>Step 3 — Inpaint &amp; Render</h3>
+      <p class="mut" style="margin:2px 0 6px">পরিষ্কার করে বাংলা বসাও — Inpaint + Render</p>
+      <button class="btn primary" id="btnFull">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>Run Full Pipeline</button>
+      <button class="btn" id="btnInpaintRender" style="margin-top:8px">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m14.6 17.9-10.7-2.9"/><path d="M9.1 11.9 17.1 3.9a2.8 2.8 0 1 1 4 4l-8.1 8.1"/><path d="M7.1 14.9c-1.7 0-3 1.4-3 3 0 1.3-2.5 1.6-2 2.1 1.1 1.1 2.5 2 4 2 2.2 0 4-1.8 4-4a3 3 0 0 0-3-3.1z"/></svg>Inpaint + Render</button>
+    </div>
+    <details class="card adv" id="advCard">
+      <summary>Advanced Studio Settings</summary>
+      <div style="margin-top:10px">
+        <label class="fld">LIPI Clean Layer Mode</label>
+        <div class="seg" id="advLipiSeg">
+          <button id="advLipiPer" class="on">Per-region</button><button id="advLipiSingle">Single</button>
+        </div>
+        <div class="advrow"><span>Smart Color Mask</span><input type="checkbox" class="chk" id="advSmart"></div>
+        <div class="advrow"><span>Glyph Mask Fallback</span><input type="checkbox" class="chk" id="advGlyph"></div>
+        <div class="advrow"><span>Inpaint Feather</span><input type="checkbox" class="chk" id="advFeather"></div>
+        <div class="advrow"><span>Feather Sigma</span><input type="text" id="advSigma" inputmode="decimal" placeholder="2.5"></div>
+        <div class="advrow"><span>Box Restore</span><input type="checkbox" class="chk" id="advBox"></div>
+        <div class="advrow"><span>Translation Engine</span>
+          <select id="advTransEngine"><option value="manual">Manual (copy-paste)</option><option value="openrouter">OpenRouter (auto)</option></select></div>
+        <div class="advrow"><span>OCR Engine</span>
+          <select id="advOcrEngine"><option value="auto">Auto (fallback chain)</option><option value="qwen">Qwen2.5-VL (local)</option><option value="openrouter_vision">OpenRouter Vision</option><option value="kellenok">Kellenok (local ONNX)</option><option value="baberu">Baberu (local ONNX)</option></select></div>
+        <div class="advrow"><span>Reading Order</span>
+          <select id="advOrder"><option value="reading_order">Reading order</option><option value="id">Detection order</option></select></div>
+        <label class="fld" for="advOrKey">OpenRouter API Key <span class="opt">(optional, this session only — never sent back to the browser)</span></label>
+        <input type="password" id="advOrKey" placeholder="sk-or-v1-…" autocomplete="off">
+        <label class="fld" for="advOrModel">OpenRouter Model</label>
+        <input type="text" id="advOrModel" placeholder="openai/gpt-4o-mini" autocomplete="off">
+        <div class="btnrow" style="margin-top:12px">
+          <button class="btn" id="btnWebNewSession">New Session</button>
+          <button class="btn" id="btnWebResume">Resume Last</button>
+        </div>
+        <button class="btn primary" id="btnAdvSave" style="margin-top:8px">Save Advanced Settings</button>
+        <button class="btn" id="btnWebReset" style="margin-top:8px;color:#fda4af;border-color:rgba(244,63,94,0.4)">Checkpoint Reset</button>
+      </div>
+    </details>
+    <div id="warnBanner" class="warnbanner warn" hidden><span id="warnMsg"></span></div>
     <div class="card">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Live Output</h3>
         <span class="seg" style="margin-left:auto">
@@ -355,8 +428,8 @@
 
   <div id="confirmModal" class="lb" hidden>
     <div class="confirm-card">
-      <h3>New Session enabled</h3>
-      <p class="mut">New Session is enabled — cached outputs will be cleared.</p>
+      <h3>Confirm</h3>
+      <p class="mut" id="confirmMsg">New Session is enabled — cached outputs will be cleared.</p>
       <div class="btnrow">
         <button class="btn" id="cfCancel">Cancel</button>
         <button class="btn primary" id="cfOk">Continue</button>
@@ -522,17 +595,56 @@ var pendingAction = "";
 function guardedRun(action) {
   if ((action === "full" || action === "detect_som") && swVal("swNew")) {
     pendingAction = action;
+    document.getElementById("confirmMsg").textContent = "New Session is enabled — cached outputs will be cleared.";
     document.getElementById("confirmModal").hidden = false;
     return;
   }
   runAction(action);
 }
+document.getElementById("btnWebReset").onclick = function () {
+  pendingAction = "reset";
+  document.getElementById("confirmMsg").textContent = "Checkpoint reset clears the current translation progress. Continue?";
+  document.getElementById("confirmModal").hidden = false;
+};
+document.getElementById("btnWebNewSession").onclick = function () { runAction("new_session"); };
+document.getElementById("btnWebResume").onclick = function () { runAction("resume_last"); };
 document.getElementById("cfCancel").onclick = function () { document.getElementById("confirmModal").hidden = true; };
 document.getElementById("cfOk").onclick = function () { document.getElementById("confirmModal").hidden = true; if (pendingAction) runAction(pendingAction); };
 document.getElementById("confirmModal").addEventListener("click", function (e) { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
 document.getElementById("btnDetectSom").onclick = function () { guardedRun("detect_som"); };
 document.getElementById("btnInpaintRender").onclick = function () { runAction("inpaint_render"); };
 document.getElementById("btnFull").onclick = function () { guardedRun("full"); };
+document.getElementById("btnDetectOcr").onclick = function () { runAction("detect_ocr"); };
+document.getElementById("btnRetryFailed").onclick = function () { runAction("retry_failed"); };
+document.getElementById("btnTranslate").onclick = function () { runAction("translate"); };
+document.getElementById("btnAiText").onclick = function () { window.location.href = withToken("/api/manual/export"); };
+document.getElementById("btnAiPayload").onclick = function () { window.location.href = withToken("/api/manual/payload"); };
+document.getElementById("copyScope").onchange = async function () {
+  var sc = document.getElementById("copyScope");
+  var pg = sc.value === "all" ? "" : sc.value;
+  try {
+    await apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ copy_scope: sc.value === "all" ? "all" : "page", copy_page: pg }) });
+    showToast("Copy scope saved");
+  } catch (e) { showToast("Copy scope save failed: " + e); }
+};
+document.getElementById("btnManualImport").onclick = async function () {
+  var f = document.getElementById("manualFile").files[0];
+  var txt = document.getElementById("manualText").value || "";
+  if (!f && !txt.trim()) { showToast("Choose a translated .txt file or paste the AI reply first"); return; }
+  try {
+    var r;
+    if (f) {
+      var fd = new FormData(); fd.append("file", f);
+      r = await fetch(withToken("/api/manual/import"), { method: "POST", headers: tokHeaders(), body: fd });
+    } else {
+      r = await fetch(withToken("/api/manual/import"), { method: "POST", headers: tokHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ text: txt }) });
+    }
+    if (apiFail(r)) return;
+    var j = await r.json();
+    showToast(j.ok ? ("Applied " + j.applied + " translations") : ("Import failed: " + (j.error || "unknown")));
+    loadStatus();
+  } catch (e) { showToast("Import failed: " + e); }
+};
 /* preview segmented */
 function setPreviewMode(m) {
   previewMode = m;
@@ -552,6 +664,38 @@ document.getElementById("btnSingle").onclick = function () {
   var v = document.getElementById("singleName").value.trim();
   if (!v) { showToast("Enter a page filename first"); return; }
   window.location.href = withToken("/api/export/single/" + encodeURIComponent(v));
+};
+/* advanced studio settings */
+var advLipiMode = "per_region";
+function setAdvLipi(m) {
+  advLipiMode = (m === "single") ? "single" : "per_region";
+  document.getElementById("advLipiPer").classList.toggle("on", advLipiMode === "per_region");
+  document.getElementById("advLipiSingle").classList.toggle("on", advLipiMode === "single");
+}
+document.getElementById("advLipiPer").onclick = function () { setAdvLipi("per_region"); };
+document.getElementById("advLipiSingle").onclick = function () { setAdvLipi("single"); };
+document.getElementById("btnAdvSave").onclick = async function () {
+  var payload = readSettings();
+  payload.lipi_clean_layer_mode = advLipiMode;
+  payload.enable_smart_color_mask = document.getElementById("advSmart").checked;
+  payload.enable_glyph_mask = document.getElementById("advGlyph").checked;
+  payload.enable_inpaint_feather = document.getElementById("advFeather").checked;
+  payload.enable_box_restore = document.getElementById("advBox").checked;
+  var _sig = parseFloat(document.getElementById("advSigma").value);
+  payload.feather_sigma = isNaN(_sig) ? 2.5 : _sig;
+  payload.translation_engine = document.getElementById("advTransEngine").value;
+  payload.ocr_engine = document.getElementById("advOcrEngine").value;
+  payload.reading_order = document.getElementById("advOrder").value;
+  var _ork = document.getElementById("advOrKey").value.trim();
+  if (_ork) payload.openrouter_key = _ork;
+  var _orm = document.getElementById("advOrModel").value.trim();
+  if (_orm) payload.openrouter_model = _orm;
+  try {
+    var j = await apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    showToast(j.ok ? "Advanced settings saved" : ("Save failed: " + (j.error || "unknown")));
+    document.getElementById("advOrKey").value = "";
+    loadStatus();
+  } catch (e) { showToast("Save failed: " + e); }
 };
 /* status polling */
 var lastPagesSig = "", lastLogCount = -1;
@@ -682,10 +826,19 @@ async function loadStatus() {
   var running = !!st.running;
   setPill(running ? "running" : "online", running ? "Running" : "Online");
   var badge = document.getElementById("runBadge");
-  if (running) { badge.textContent = "Running"; badge.className = "badge"; }
-  else if (st.last_error) { badge.textContent = "Error"; badge.className = "badge err"; }
-  else if (prevRunning) { badge.textContent = "Done"; badge.className = "badge ok"; }
-  else { badge.textContent = "Idle"; badge.className = "badge neutral"; }
+  var _lr = st.last_result || {};
+  var _stageMap = {detect: "DETECT", ocr: "OCR", vlm: "SOM", som: "SOM", translate: "TRANSLATE", inpaint: "INPAINT", render: "RENDER", sync: "SYNC", done: "DONE"};
+  var _bstage = running ? (_stageMap[(((st.progress || {}).stage || "").toLowerCase())] || "RUNNING")
+    : (_lr.status === "error" || _lr.status === "needs_config") ? "ERROR"
+    : (_lr.status === "done" || prevRunning) ? "DONE" : "IDLE";
+  badge.textContent = _bstage;
+  badge.className = "badge" + (_bstage === "DONE" ? " ok" : (_bstage === "ERROR" ? " err" : (_bstage === "IDLE" ? " neutral" : "")));
+  var _wb = document.getElementById("warnBanner");
+  if (_lr.status === "error" || _lr.status === "needs_config") {
+    document.getElementById("warnMsg").textContent = _lr.message || "Action needs attention (see log).";
+    _wb.className = "warnbanner " + (_lr.status === "error" ? "err" : "warn");
+    _wb.hidden = false;
+  } else { _wb.hidden = true; }
   prevRunning = running;
   if (st.settings) {
     var s = st.settings;
@@ -697,14 +850,32 @@ async function loadStatus() {
     document.getElementById("togSomState").value = s.enable_som ? "1" : "0"; renderSwSom();
     document.getElementById("togPassState").value = s.single_pass ? "1" : "0"; renderSwPass();
     document.getElementById("togNewState").value = s.new_session ? "1" : "0"; renderSwNew();
+    if (s.lipi_clean_layer_mode !== undefined) setAdvLipi(s.lipi_clean_layer_mode);
+    [["advSmart", "enable_smart_color_mask"], ["advGlyph", "enable_glyph_mask"], ["advFeather", "enable_inpaint_feather"], ["advBox", "enable_box_restore"]].forEach(function (kv) { if (s[kv[1]] !== undefined && document.activeElement.id !== kv[0]) document.getElementById(kv[0]).checked = !!s[kv[1]]; });
+    if (s.feather_sigma !== undefined && document.activeElement.id !== "advSigma") document.getElementById("advSigma").value = s.feather_sigma;
+    if (s.translation_engine && document.activeElement.id !== "advTransEngine") document.getElementById("advTransEngine").value = s.translation_engine;
+    if (s.ocr_engine && document.activeElement.id !== "advOcrEngine") document.getElementById("advOcrEngine").value = s.ocr_engine;
+    if (s.reading_order && document.activeElement.id !== "advOrder") document.getElementById("advOrder").value = s.reading_order;
+    if (s.openrouter_model !== undefined && document.activeElement.id !== "advOrModel") document.getElementById("advOrModel").value = s.openrouter_model || "";
+    if (s.copy_scope !== undefined && document.activeElement.id !== "copyScope") {
+      var _cs = document.getElementById("copyScope");
+      var _want = (s.copy_scope === "page" && s.copy_page) ? s.copy_page : "all";
+      _cs.dataset.want = _want;
+      if (_cs.querySelector("option[value='" + _want + "']")) _cs.value = _want;
+    }
   }
-  ["btnDetectSom", "btnInpaintRender", "btnFull"].forEach(function (id) { document.getElementById(id).disabled = running; });
+  ["btnDetectSom", "btnInpaintRender", "btnFull", "btnDetectOcr", "btnRetryFailed", "btnTranslate"].forEach(function (id) { document.getElementById(id).disabled = running; });
   var p = st.progress || { current: 0, total: 1, stage: "", detail: "" };
   var pct = p.total > 0 ? Math.round(100 * (p.current || 0) / p.total) : 0;
-  document.getElementById("progFill").style.width = pct + "%";
-  document.getElementById("progPct").textContent = pct + "%";
+  var _indet = running && !(p.total > 1) && !(p.current > 0);
+  var _fill = document.getElementById("progFill");
+  _fill.classList.toggle("indet", _indet);
+  _fill.style.width = _indet ? "40%" : pct + "%";
+  document.getElementById("progPct").textContent = _indet ? "…" : pct + "%";
+  var _elapsed = (typeof st.elapsed_s === "number") ? st.elapsed_s : 0;
+  var _emm = String(Math.floor(_elapsed / 60)).padStart(2, "0"), _ess = String(Math.floor(_elapsed % 60)).padStart(2, "0");
   document.getElementById("progText").textContent = running
-    ? (p.detail || p.stage || "Working…") + " (" + (p.current || 0) + "/" + (p.total || 1) + ")" + (p.page ? " · " + p.page : "")
+    ? (p.detail || p.stage || "Working…") + " (" + (p.current || 0) + "/" + (p.total || 1) + ")" + (p.page ? " · " + p.page : "") + " · " + _emm + ":" + _ess
     : (st.last_error ? "Last error: " + st.last_error : "Ready.");
   var log = st.log || [];
   if (log.length !== lastLogCount) {
@@ -728,6 +899,16 @@ async function loadStatus() {
       "<div class=\"fn\" title=\"" + im.name + "\">" + im.name + "</div></div>";
   }).join("");
   document.getElementById("uploadInfo").textContent = imgs.length ? (imgs.length + " file(s) in session") : "No files yet in this session.";
+  var _csSel = document.getElementById("copyScope");
+  if (_csSel && document.activeElement.id !== "copyScope") {
+    var _curScope = _csSel.dataset.want || _csSel.value;
+    _csSel.innerHTML = "<option value='all'>All pages</option>" + pages.map(function (pg) {
+      var v = pg.name || pg.id;
+      return "<option value='" + v.replace(/'/g, "") + "'>" + v + "</option>";
+    }).join("");
+    _csSel.value = _curScope;
+    _csSel.dataset.want = _csSel.value;
+  }
   var sig = pages.map(function (x) { return x.id + "|" + x.status; }).join(",");
   if (sig !== lastPagesSig) {
     lastPagesSig = sig;

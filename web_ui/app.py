@@ -15,9 +15,18 @@ Design contract:
   Authorization: Bearer <token> (or ?token= for direct download links).
 
 callbacks keys (all optional):
-  run_detect_som(progress_cb) -> int      # 1-pass detection + SoM OCR
-  run_full_pipeline(progress_cb) -> int   # full notebook pipeline
-  run_inpaint_render(progress_cb) -> int  # canonical inpaint+render wrapper
+  run_detect_som(progress_cb) -> int|dict # 1-pass detection + SoM OCR (dict may carry {status,message,count})
+  run_full_pipeline(progress_cb) -> int|dict|str
+  run_inpaint_render(progress_cb) -> int|dict
+  run_detect(progress_cb)                 # detect only
+  run_detect_ocr(progress_cb)             # detect + local OCR (Studio btn_ocr)
+  run_som(progress_cb)                    # SoM VLM context only (Studio btn_som)
+  run_retry_failed(progress_cb)           # analyze_failed_pages()
+  run_translate(progress_cb)              # OpenRouter auto-translate (Studio btn_or)
+  run_new_session / run_resume_last / run_reset  # Studio session controls
+  export_ai_text() -> path                # ai_text_export.txt (manual flow)
+  export_ai_payload() -> path             # external-AI copy payload .txt
+  import_manual_text(text) -> int         # apply_translations_from_text()
   export_lipi() -> path                   # chapter .lipi
   export_png_zip() -> path                # lossless PNG ZIP
   export_sidecars() -> path               # .lipi.json sidecar ZIP
@@ -30,7 +39,10 @@ callbacks keys (all optional):
 
 import json
 import os
+import re
+import sys
 import threading
+import time
 import urllib.request
 from collections import deque
 from pathlib import Path
@@ -38,9 +50,23 @@ from pathlib import Path
 _IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 _ACTION_KEYS = {
     "detect_som": "run_detect_som",
+    "detect": "run_detect",
+    "detect_ocr": "run_detect_ocr",
+    "som": "run_som",
+    "retry_failed": "run_retry_failed",
+    "translate": "run_translate",
     "inpaint_render": "run_inpaint_render",
     "full": "run_full_pipeline",
+    "new_session": "run_new_session",
+    "resume_last": "run_resume_last",
+    "reset": "run_reset",
 }
+_SETTINGS_KEYS = ("url", "model", "key", "enable_som", "single_pass", "som_single_pass",
+                  "som_one_pass_mode", "new_session",
+                  "lipi_clean_layer_mode", "enable_smart_color_mask", "enable_glyph_mask",
+                  "enable_inpaint_feather", "feather_sigma", "enable_box_restore",
+                  "translation_engine", "ocr_engine", "reading_order", "openrouter_key",
+                  "openrouter_model", "copy_scope", "copy_page")
 
 
 def _check_token(headers, token):
@@ -98,7 +124,13 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         "log": deque(maxlen=200),
         "last_error": "",
         "settings": {"url": "", "model": "qwen3-vl:8b-instruct", "key": "ollama",
-                     "enable_som": False, "single_pass": False, "new_session": False},
+                     "enable_som": False, "single_pass": False, "new_session": False,
+                     "lipi_clean_layer_mode": "per_region", "enable_smart_color_mask": True,
+                     "enable_glyph_mask": False, "enable_inpaint_feather": True, "feather_sigma": 2.5,
+                     "enable_box_restore": False, "translation_engine": "manual",
+                     "ocr_engine": "auto", "reading_order": "reading_order", "openrouter_key": ""},
+        "started_at": 0.0, "last_elapsed_s": 0.0,
+        "last_result": {"action": "", "status": "idle", "message": "", "count": 0},
     }
     try:
         if callable(callbacks.get("get_settings")):
@@ -144,6 +176,9 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             for line in str(s).splitlines():
                 if line.strip():
                     _log(line)
+                    _upd = _parse_stdout_line(line, state.get("progress"))
+                    if _upd:
+                        state["progress"] = _upd
             return len(s)
 
         def flush(self):
@@ -151,6 +186,25 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                 self._real.flush()
             except Exception:
                 pass
+
+    def _parse_stdout_line(line, prev):
+        """Fallback progress from legacy prints: [i/N], page X/Y, stage keywords."""
+        try:
+            low = str(line).lower()
+            m = re.search(r"\[(\d+)\s*/\s*(\d+)\]", line) or re.search(r"page\s+(\d+)\s*/\s*(\d+)", low)
+            stage = ""
+            for kw in ("detect", "som", "vlm", "ocr", "translate", "inpaint", "render", "sync"):
+                if re.search(r"\b" + kw + r"\b", low):
+                    stage = kw
+                    break
+            if not m and not stage:
+                return None
+            cur = int(m.group(1)) if m else int((prev or {}).get("current", 0) or 0)
+            tot = int(m.group(2)) if m else int((prev or {}).get("total", 1) or 1)
+            return {"current": cur, "total": max(tot, 1), "page": str((prev or {}).get("page", "") or ""),
+                    "stage": stage or str((prev or {}).get("stage", "") or ""), "detail": str(line).strip()[:120]}
+        except Exception:
+            return None
 
     def _run_job(action):
         import sys
@@ -169,19 +223,58 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
 
         old_out, old_err = sys.stdout, sys.stderr
         sys.stdout = _Tee(old_out)
+        state["started_at"] = time.time()
         try:
             if fn is None:
                 raise RuntimeError(f"action '{action}' is not wired in this host (missing callback {cb_key})")
+            import inspect as _insp
             try:
-                fn(_cb)
-            except TypeError:
-                fn()
-            _log(f"✅ {action} finished")
+                _params = list(_insp.signature(fn).parameters.values())
+                _takes_cb = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL) for p in _params)
+            except (TypeError, ValueError):
+                _takes_cb = True
+            _result = fn(_cb) if _takes_cb else fn()
+            # Structured result: dicts may carry {status,message,count};
+            # guards surface as needs_config/error, NEVER false "finished".
+            if isinstance(_result, dict):
+                _st = str(_result.get("status", "done") or "done").lower()
+                _msg = str(_result.get("message", "") or "")
+                _cnt = int(_result.get("count", 0) or 0)
+                if _st in ("error", "needs_config", "warning"):
+                    state["last_result"] = {"action": action, "status": _st, "message": _msg or _st, "count": _cnt}
+                    state["last_error"] = _msg or _st
+                    _log(f"{_st.upper()} ({action}): {_msg}")
+                else:
+                    state["last_result"] = {"action": action, "status": "done", "message": _msg, "count": _cnt}
+                    state["last_error"] = ""
+                    _log(f"✅ {action} finished")
+            elif isinstance(_result, str) and _result.strip():
+                if "awaiting" in _result.lower():
+                    _m = ("Manual translation required — download ai_text_export.txt, add Bengali, "
+                          "upload it back, then run Inpaint + Render.")
+                    state["last_result"] = {"action": action, "status": "needs_config", "message": _m, "count": 0}
+                    state["last_error"] = _m
+                    _log(f"NEEDS_CONFIG ({action}): {_m}")
+                else:
+                    state["last_result"] = {"action": action, "status": "done", "message": _result, "count": 0}
+                    state["last_error"] = ""
+                    _log(f"✅ {action} finished ({_result})")
+            elif isinstance(_result, (int, float)) and int(_result) == 0:
+                state["last_result"] = {"action": action, "status": "needs_config",
+                                        "message": "returned 0 — a prerequisite is missing (check the log)", "count": 0}
+                state["last_error"] = state["last_result"]["message"]
+                _log(f"NEEDS_CONFIG ({action}): returned 0 — prerequisite missing? check log above")
+            else:
+                state["last_result"] = {"action": action, "status": "done", "message": "", "count": int(_result or 0)}
+                state["last_error"] = ""
+                _log(f"✅ {action} finished")
         except Exception as exc:  # never kill the server thread loudly
             state["last_error"] = str(exc)[:300]
+            state["last_result"] = {"action": action, "status": "error", "message": str(exc)[:300], "count": 0}
             _log(f"ERROR ({action}): {exc}")
         finally:
             sys.stdout, sys.stderr = old_out, old_err
+            state["last_elapsed_s"] = round(time.time() - float(state.get("started_at") or time.time()), 1)
             state["running"] = False
             state["progress"] = None
             try:
@@ -196,13 +289,30 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             return HTMLResponse(p.read_text(encoding="utf-8"))
         return HTMLResponse("<html><body><h1>MangaBD Web UI</h1><p>index.html missing next to app.py</p></body></html>")
 
+    def _public_settings():
+        _s = dict(state["settings"])
+        _s.pop("openrouter_key", None)  # never echo the automation key back
+        return _s
+
     @app.get("/api/status")
     def api_status(request: Request):
         _require(request)
+        _elapsed = round(time.time() - float(state.get("started_at") or time.time()), 1) if state["running"] else float(state.get("last_elapsed_s", 0) or 0)
+        _prog = None
+        if isinstance(state.get("progress"), dict):
+            _prog = dict(state["progress"])
+            _prog.setdefault("current_page", _prog.get("page", ""))
+            _prog.setdefault("total_pages", _prog.get("total", 1))
+            _prog.setdefault("message", _prog.get("detail", "") or _prog.get("stage", ""))
+            _tot = int(_prog.get("total") or 1)
+            _prog["pct"] = round(100.0 * int(_prog.get("current") or 0) / _tot, 1) if _tot > 0 else 0.0
         return {"running": state["running"], "action": state["action"],
-                "progress": state["progress"], "log": list(state["log"]),
+                "progress": _prog, "log": list(state["log"]),
                 "last_error": state["last_error"], "pages": _pages_payload(),
-                "input_images": list_input_images(input_dir), "settings": dict(state["settings"])}
+                "input_images": list_input_images(input_dir), "settings": _public_settings(),
+                "elapsed_s": _elapsed, "last_result": dict(state.get("last_result") or {}),
+                "result_status": (state.get("last_result") or {}).get("status", ""),
+                "result_message": (state.get("last_result") or {}).get("message", "")}
 
     @app.get("/api/images")
     def api_images(request: Request):
@@ -249,16 +359,16 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
     @app.post("/api/settings")
     def api_settings(request: Request, payload: dict):
         _require(request)
-        for k in ("url", "model", "key", "enable_som", "single_pass", "new_session"):
+        for k in _SETTINGS_KEYS:
             if k in (payload or {}):
                 state["settings"][k] = payload[k]
         try:
             if callable(callbacks.get("apply_settings")):
                 callbacks["apply_settings"](dict(state["settings"]))
         except Exception as exc:
-            return JSONResponse({"ok": False, "error": str(exc)[:200], "settings": dict(state["settings"])}, status_code=500)
+            return JSONResponse({"ok": False, "error": str(exc)[:200], "settings": _public_settings()}, status_code=500)
         _log("settings updated")
-        return {"ok": True, "settings": dict(state["settings"])}
+        return {"ok": True, "settings": _public_settings()}
 
     @app.post("/api/settings/test")
     def api_settings_test(request: Request, payload: dict = None):
@@ -284,6 +394,62 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             return {"ok": False, "msg": f"⚠️ Connected, model ID mismatch (found: {', '.join(ids[:4]) or 'none'})", "found": ids}
         except Exception as exc:
             return {"ok": False, "msg": f"❌ Connection failed: {str(exc)[:160]}", "found": []}
+
+    @app.get("/api/manual/export")
+    def api_manual_export(request: Request):
+        _require(request)
+        fn = callbacks.get("export_ai_text")
+        if fn is None:
+            raise HTTPException(status_code=501, detail="manual ai.Text export is not wired in this host")
+        try:
+            _p = fn()
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)[:240])
+        if not _p or not Path(str(_p)).is_file():
+            raise HTTPException(status_code=404, detail="export produced no file")
+        return FileResponse(str(_p), filename="ai_text_export.txt", media_type="text/plain; charset=utf-8")
+
+    @app.get("/api/manual/payload")
+    def api_manual_payload(request: Request):
+        _require(request)
+        fn = callbacks.get("export_ai_payload")
+        if fn is None:
+            raise HTTPException(status_code=501, detail="manual AI payload export is not wired in this host")
+        try:
+            _p = fn()
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)[:240])
+        if not _p or not Path(str(_p)).is_file():
+            raise HTTPException(status_code=404, detail="export produced no file")
+        return FileResponse(str(_p), filename="ai_copy_payload.txt", media_type="text/plain; charset=utf-8")
+
+    @app.post("/api/manual/import")
+    async def api_manual_import(request: Request, file: UploadFile = File(None)):
+        _require(request)
+        _text = ""
+        try:
+            _ct = str(request.headers.get("content-type", "")).lower()
+        except Exception:
+            _ct = ""
+        if "application/json" in _ct:
+            try:
+                _j = await request.json()
+                _text = str((_j or {}).get("text", "") or "")
+            except Exception:
+                _text = ""
+        elif file is not None:
+            _text = (await file.read()).decode("utf-8", "ignore")
+        if not _text.strip():
+            return JSONResponse({"ok": False, "error": "empty text"}, status_code=400)
+        fn = callbacks.get("import_manual_text")
+        if fn is None:
+            raise HTTPException(status_code=501, detail="manual import is not wired in this host")
+        try:
+            _n = fn(_text)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=str(exc)[:240])
+        _log(f"manual import applied: {_n} regions")
+        return {"ok": True, "applied": int(_n or 0)}
 
     @app.get("/api/export/{kind}")
     def api_export(request: Request, kind: str):
