@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MangaBD Studio</title>
+<style>
+  :root{--bg:#0b1220;--panel:#111827;--panel2:#1f2937;--line:#374151;--txt:#f9fafb;--mut:#9ca3af;--acc:#2563eb;--grn:#16a34a;--yel:#f59e0b;--red:#ef4444}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Arial,sans-serif;padding-bottom:78px}
+  header{position:sticky;top:0;background:#0b1220;border-bottom:1px solid var(--line);padding:12px 16px;z-index:5}
+  header b{font-size:18px} header span{color:var(--mut);font-size:12px}
+  section{display:none;padding:14px} section.on{display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+  label{display:block;font-size:12px;color:var(--mut);margin:8px 0 4px}
+  input[type=text],select{width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--txt);font-size:15px}
+  button{width:100%;padding:13px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:700;font-size:15px;margin-top:10px;cursor:pointer}
+  button:disabled{opacity:.45}
+  button.green{background:var(--grn)} button.warn{background:var(--yel);color:#111827}
+  .tog{display:flex;align-items:center;gap:10px;padding:10px 0;font-size:15px}
+  .tog input{width:22px;height:22px;accent-color:var(--acc)}
+  #progwrap{height:12px;background:var(--panel2);border-radius:8px;overflow:hidden;margin:10px 0 6px}
+  #progbar{height:100%;width:0%;background:var(--grn);transition:width .3s}
+  #statusline{font-size:14px;color:var(--txt)}
+  #log{background:#030712;border:1px solid var(--line);border-radius:10px;padding:10px;height:180px;overflow:auto;
+       font-family:ui-monospace,Consolas,monospace;font-size:12px;white-space:pre-wrap;color:#d1d5db}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .pcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px}
+  .pcard img{width:100%;border-radius:8px;display:block}
+  .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--panel2);color:var(--mut);margin:6px 0}
+  .thumbrow{display:flex;gap:8px;overflow-x:auto;padding:4px 0}
+  .thumbrow figure{margin:0;text-align:center;flex:0 0 auto}
+  .thumbrow img{width:72px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+  .thumbrow figcaption{font-size:10px;color:var(--mut);max-width:76px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #drop{border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--mut)}
+  #drop.over{border-color:var(--acc);color:var(--txt)}
+  nav{position:fixed;left:0;right:0;bottom:0;background:#0b1220;border-top:1px solid var(--line);
+      display:flex;padding-bottom:env(safe-area-inset-bottom)}
+  nav button{flex:1;background:none;color:var(--mut);font-size:12px;padding:10px 4px;margin:0;border-radius:0}
+  nav button.on{color:#fff;border-top:2px solid var(--acc)}
+  nav button .ic{display:block;font-size:19px}
+  .mut{color:var(--mut);font-size:13px}
+  a.dl{display:block;text-decoration:none}
+</style>
+</head>
+<body>
+<header><b>📚 MangaBD Studio</b> <span>advanced web UI</span></header>
+
+<section id="tab-upload" class="on">
+  <div class="card">
+    <div id="drop">📥 Drag &amp; drop manga images here<br>
+      <span class="mut">or tap below to select</span></div>
+    <input type="file" id="filepick" accept="image/*" multiple style="margin-top:10px;width:100%">
+    <button id="btnUpload" class="green">⬆️ Upload to session</button>
+    <p class="mut" id="uploadInfo">No files yet in this session.</p>
+    <div class="thumbrow" id="thumbs"></div>
+  </div>
+</section>
+
+<section id="tab-run">
+  <div class="card">
+    <b>🧠 SoM VLM Connection</b>
+    <label>URL (Colab #2 tunnel /v1)</label>
+    <input type="text" id="somUrl" placeholder="https://....trycloudflare.com/v1">
+    <label>Model</label>
+    <input type="text" id="somModel" value="qwen3-vl:8b-instruct">
+    <label>API Key</label>
+    <input type="text" id="somKey" value="ollama">
+    <label class="tog"><input type="checkbox" id="togSom"> SoM VLM</label>
+    <label class="tog"><input type="checkbox" id="togPass"> 1-Pass Mode (skip local OCR)</label>
+    <label class="tog"><input type="checkbox" id="togNew"> New Session on next run</label>
+    <button id="btnTest">🔌 Test Connection</button>
+    <p id="testResult" class="mut"></p>
+    <button id="btnSaveSettings">💾 Save Settings</button>
+  </div>
+  <div class="card">
+    <b>▶️ Run Pipeline</b>
+    <div id="progwrap"><div id="progbar"></div></div>
+    <div id="statusline" class="mut">Idle.</div>
+    <button id="btnDetectSom" class="warn">⚡ Detect + SoM OCR (1-Pass)</button>
+    <button id="btnInpaintRender">🎨 Inpaint + Render</button>
+    <button id="btnFull" class="green">🚀 Run Full Pipeline</button>
+    <label>Job log</label>
+    <div id="log">…</div>
+  </div>
+</section>
+
+<section id="tab-preview">
+  <div class="grid" id="pageGrid"><p class="mut">No pages yet — upload + run first.</p></div>
+</section>
+
+<section id="tab-export">
+  <div class="card">
+    <b>📦 Export</b>
+    <a class="dl" id="dlLipi"><button class="green">📦 .LIPI (LipiManga)</button></a>
+    <a class="dl" id="dlPng"><button>🖼️ PNG ZIP (Lossless)</button></a>
+    <a class="dl" id="dlSidecars"><button>📄 Sidecars (.lipi.json)</button></a>
+    <label>Single page .lipi</label>
+    <select id="singlePage"></select>
+    <a class="dl" id="dlSingle"><button class="warn">📄 Page .LIPI</button></a>
+    <p class="mut">Exports use the current notebook session state.</p>
+  </div>
+</section>
+
+<nav>
+  <button data-tab="tab-upload" class="on"><span class="ic">📤</span>Upload</button>
+  <button data-tab="tab-run"><span class="ic">▶️</span>Run</button>
+  <button data-tab="tab-preview"><span class="ic">🖼️</span>Preview</button>
+  <button data-tab="tab-export"><span class="ic">📦</span>Export</button>
+</nav>
+
+<script>
+"use strict";
+var TOKEN = localStorage.getItem("mbd_token") || "";
+function tokHeaders(extra) {
+  var h = Object.assign({}, extra || {});
+  if (TOKEN) h["X-Access-Token"] = TOKEN;
+  return h;
+}
+function withToken(url) {
+  if (!TOKEN) return url;
+  return url + (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
+}
+function apiFail(resp) {
+  if (resp.status === 401) {
+    var t = prompt("Access token required:");
+    if (t) { TOKEN = t; localStorage.setItem("mbd_token", t); loadStatus(); }
+    return true;
+  }
+  return false;
+}
+async function apiJson(url, opts) {
+  opts = opts || {}; opts.headers = tokHeaders(opts.headers);
+  var r = await fetch(url, opts);
+  if (apiFail(r)) throw new Error("auth");
+  return r.json();
+}
+document.querySelectorAll("nav button").forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll("nav button").forEach(function (x) { x.classList.remove("on"); });
+    document.querySelectorAll("section").forEach(function (x) { x.classList.remove("on"); });
+    b.classList.add("on");
+    document.getElementById(b.dataset.tab).classList.add("on");
+    loadStatus();
+  };
+});
+var drop = document.getElementById("drop"), pick = document.getElementById("filepick");
+["dragover", "dragenter"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("over"); }); });
+["dragleave", "drop"].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("over"); }); });
+drop.addEventListener("drop", function (e) { uploadFiles(e.dataTransfer.files); });
+document.getElementById("btnUpload").onclick = function () { uploadFiles(pick.files); };
+async function uploadFiles(files) {
+  if (!files || !files.length) return;
+  var fd = new FormData();
+  for (var i = 0; i < files.length; i++) fd.append("files", files[i]);
+  var info = document.getElementById("uploadInfo"); info.textContent = "Uploading…";
+  try {
+    var r = await fetch(withToken("/api/upload"), { method: "POST", headers: tokHeaders(), body: fd });
+    if (apiFail(r)) return;
+    var j = await r.json();
+    info.textContent = "Uploaded " + j.count + " file(s) · session total: " + j.total;
+    loadStatus();
+  } catch (e) { info.textContent = "Upload failed: " + e; }
+}
+function readSettings() {
+  return {
+    url: document.getElementById("somUrl").value.trim(),
+    model: document.getElementById("somModel").value.trim(),
+    key: document.getElementById("somKey").value.trim(),
+    enable_som: document.getElementById("togSom").checked,
+    single_pass: document.getElementById("togPass").checked,
+    new_session: document.getElementById("togNew").checked
+  };
+}
+document.getElementById("btnSaveSettings").onclick = async function () {
+  var out = document.getElementById("testResult");
+  try {
+    var j = await apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readSettings()) });
+    out.textContent = j.ok ? "✅ Settings saved." : "⚠️ " + (j.error || "save failed");
+  } catch (e) { out.textContent = "⚠️ " + e; }
+};
+document.getElementById("btnTest").onclick = async function () {
+  var out = document.getElementById("testResult"); out.textContent = "Testing…";
+  try {
+    var j = await apiJson("/api/settings/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readSettings()) });
+    out.textContent = j.msg || (j.ok ? "✅ Connected" : "❌ Failed");
+  } catch (e) { out.textContent = "❌ " + e; }
+};
+async function runAction(action) {
+  try {
+    var r = await fetch(withToken("/api/run/" + action), { method: "POST", headers: tokHeaders() });
+    if (apiFail(r)) return;
+    var j = await r.json();
+    if (!j.ok) document.getElementById("statusline").textContent = "⚠️ " + (j.error || "could not start");
+    loadStatus();
+  } catch (e) { document.getElementById("statusline").textContent = "⚠️ " + e; }
+}
+document.getElementById("btnDetectSom").onclick = function () { runAction("detect_som"); };
+document.getElementById("btnInpaintRender").onclick = function () { runAction("inpaint_render"); };
+document.getElementById("btnFull").onclick = function () { runAction("full"); };
+function setExportLinks() {
+  document.getElementById("dlLipi").href = withToken("/api/export/lipi");
+  document.getElementById("dlPng").href = withToken("/api/export/png");
+  document.getElementById("dlSidecars").href = withToken("/api/export/sidecars");
+  var sel = document.getElementById("singlePage");
+  document.getElementById("dlSingle").href = withToken("/api/export/single/" + encodeURIComponent(sel.value || ""));
+}
+document.getElementById("singlePage").onchange = setExportLinks;
+var lastPagesSig = "", lastLogCount = -1;
+async function loadStatus() {
+  var st;
+  try { st = await apiJson("/api/status"); } catch (e) { return; }
+  if (st.settings) {
+    var s = st.settings;
+    if (document.activeElement.id !== "somUrl") document.getElementById("somUrl").value = s.url || "";
+    if (document.activeElement.id !== "somModel") document.getElementById("somModel").value = s.model || "";
+    if (document.activeElement.id !== "somKey") document.getElementById("somKey").value = s.key || "";
+    document.getElementById("togSom").checked = !!s.enable_som;
+    document.getElementById("togPass").checked = !!s.single_pass;
+    document.getElementById("togNew").checked = !!s.new_session;
+  }
+  var running = !!st.running;
+  ["btnDetectSom", "btnInpaintRender", "btnFull"].forEach(function (id) { document.getElementById(id).disabled = running; });
+  var p = st.progress || { current: 0, total: 1, stage: "", detail: "" };
+  var pct = p.total > 0 ? Math.round(100 * (p.current || 0) / p.total) : 0;
+  document.getElementById("progbar").style.width = pct + "%";
+  document.getElementById("statusline").textContent =
+    running ? ("⏳ " + (p.stage || "") + " " + (p.detail || "") + " (" + (p.current || 0) + "/" + (p.total || 1) + ")")
+            : (st.last_error ? "❌ " + st.last_error : "✅ Idle — ready.");
+  var log = st.log || [];
+  if (log.length !== lastLogCount) {
+    lastLogCount = log.length;
+    var el = document.getElementById("log");
+    el.textContent = log.join("\n") || "…";
+    el.scrollTop = el.scrollHeight;
+  }
+  var imgs = st.input_images || [];
+  document.getElementById("uploadInfo").textContent = imgs.length ? (imgs.length + " file(s) in session") : "No files yet in this session.";
+  document.getElementById("thumbs").innerHTML = imgs.map(function (im) {
+    return "<figure><img src=\"" + withToken("/api/file/" + encodeURIComponent(im.name)) + "\"><figcaption>" + im.name + "</figcaption></figure>";
+  }).join("");
+  var pages = st.pages || [];
+  var sig = pages.map(function (x) { return x.id + "|" + x.status; }).join(",");
+  if (sig !== lastPagesSig) {
+    lastPagesSig = sig;
+    document.getElementById("pageGrid").innerHTML = pages.length ? pages.map(function (pg) {
+      var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
+      var fin = pg.final_url || "";
+      return "<div class=\"pcard\"><img src=\"" + withToken(orig) + "\" data-orig=\"" + withToken(orig) + "\" data-fin=\"" + withToken(fin) + "\">" +
+        "<div><b>" + (pg.name || pg.id) + "</b> <span class=\"badge ok\">" + (pg.status || "") + "</span></div>" +
+        (fin ? "<button data-toggle>⇄ Original / Final</button>" : "") + "</div>";
+    }).join("") : "<p class=\"mut\">No pages yet — upload + run first.</p>";
+    document.querySelectorAll("[data-toggle]").forEach(function (b) {
+      b.onclick = function () {
+        var img = b.parentNode.querySelector("img");
+        img.src = (img.src === img.dataset.fin) ? img.dataset.orig : img.dataset.fin;
+      };
+    });
+    var sel = document.getElementById("singlePage");
+    var cur = sel.value;
+    sel.innerHTML = pages.map(function (pg) { return "<option>" + (pg.name || pg.id) + "</option>"; }).join("");
+    if (cur) sel.value = cur;
+    setExportLinks();
+  }
+}
+setExportLinks();
+loadStatus();
+setInterval(loadStatus, 2500);
+</script>
+</body>
+</html>
