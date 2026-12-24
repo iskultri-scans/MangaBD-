@@ -534,7 +534,12 @@ var renderSwNew = bindSwitch("swNew", function (v) {
 function swVal(id) { return document.getElementById(id).classList.contains("on"); }
 function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+var settingsSaveInFlight = false;
+var settingsDirty = false;
+var lastServerSettings = null;
+function snapshotSettings(_s) { if (_s) lastServerSettings = Object.assign({}, _s); }
 function savePrefsLocal() {
+  settingsDirty = true;
   lsSet("mbd_som_url", document.getElementById("somUrl").value.trim());
   lsSet("mbd_som_model", document.getElementById("somModel").value.trim());
   lsSet("mbd_enable_som", swVal("swSom") ? "1" : "0");
@@ -551,6 +556,21 @@ document.getElementById("somUrl").addEventListener("input", savePrefsLocal);
 document.getElementById("somModel").addEventListener("input", savePrefsLocal);
 ["swSom", "swPass"].forEach(function (id) { document.getElementById(id).addEventListener("click", function () { setTimeout(savePrefsLocal, 0); }); });
 restorePrefsLocal();
+/* auto-save main toggles immediately (no manual Save tap needed) */
+["swSom", "swPass", "swNew"].forEach(function (id) {
+  document.getElementById(id).addEventListener("click", function () {
+    settingsDirty = true;
+    saveSettingsNow("toggle");
+  });
+});
+document.getElementById("somKey").addEventListener("input", function () { settingsDirty = true; });
+document.querySelectorAll("#advCard input, #advCard select").forEach(function (el) {
+  el.addEventListener("input", function () { settingsDirty = true; });
+  el.addEventListener("change", function () { settingsDirty = true; });
+});
+document.querySelectorAll("#advLipiSeg button").forEach(function (el) {
+  el.addEventListener("click", function () { settingsDirty = true; });
+});
 /* settings */
 function readSettings() {
   return {
@@ -567,12 +587,54 @@ function probeMsg(text, ok) {
   el.textContent = text;
   el.className = ok ? "ok" : "err";
 }
-document.getElementById("btnSaveSettings").onclick = async function () {
+function applySettingsToUI(s, force) {
+  if (!s) return;
+  if (!force && (settingsSaveInFlight || settingsDirty)) return;
+  if (document.activeElement.id !== "somUrl") document.getElementById("somUrl").value = s.url || lsGet("mbd_som_url") || "";
+  if (s.url) lsSet("mbd_som_url", s.url);
+  if (document.activeElement.id !== "somModel") document.getElementById("somModel").value = s.model || lsGet("mbd_som_model") || "";
+  if (s.model) lsSet("mbd_som_model", s.model);
+  if (document.activeElement.id !== "somKey") document.getElementById("somKey").value = s.key || "";
+  document.getElementById("togSomState").value = s.enable_som ? "1" : "0"; renderSwSom();
+  document.getElementById("togPassState").value = s.single_pass ? "1" : "0"; renderSwPass();
+  document.getElementById("togNewState").value = s.new_session ? "1" : "0"; renderSwNew();
+  if (s.lipi_clean_layer_mode !== undefined) setAdvLipi(s.lipi_clean_layer_mode);
+  [["advSmart", "enable_smart_color_mask"], ["advGlyph", "enable_glyph_mask"], ["advFeather", "enable_inpaint_feather"], ["advBox", "enable_box_restore"]].forEach(function (kv) { if (s[kv[1]] !== undefined && document.activeElement.id !== kv[0]) document.getElementById(kv[0]).checked = !!s[kv[1]]; });
+  if (s.feather_sigma !== undefined && document.activeElement.id !== "advSigma") document.getElementById("advSigma").value = s.feather_sigma;
+  if (s.translation_engine && document.activeElement.id !== "advTransEngine") document.getElementById("advTransEngine").value = s.translation_engine;
+  if (s.ocr_engine && document.activeElement.id !== "advOcrEngine") document.getElementById("advOcrEngine").value = s.ocr_engine;
+  if (s.reading_order && document.activeElement.id !== "advOrder") document.getElementById("advOrder").value = s.reading_order;
+  if (s.openrouter_model !== undefined && document.activeElement.id !== "advOrModel") document.getElementById("advOrModel").value = s.openrouter_model || "";
+  if (s.copy_scope !== undefined && document.activeElement.id !== "copyScope") {
+    var _cs = document.getElementById("copyScope");
+    var _want = (s.copy_scope === "page" && s.copy_page) ? s.copy_page : "all";
+    _cs.dataset.want = _want;
+    if (_cs.querySelector("option[value='" + _want + "']")) _cs.value = _want;
+  }
+  snapshotSettings(s);
+}
+async function saveSettingsNow(reason) {
+  if (settingsSaveInFlight) return false;
+  settingsSaveInFlight = true;
   try {
     var j = await apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readSettings()) });
-    if (j.ok) { probeMsg("Saved settings.", true); showToast("Settings saved"); }
-    else probeMsg("Error: " + (j.error || "save failed"), false);
-  } catch (e) { probeMsg("Error: " + e, false); }
+    if (!j.ok) throw new Error(j.error || "save failed");
+    settingsDirty = false;
+    if (j.settings) snapshotSettings(j.settings);
+    return true;
+  } catch (e) {
+    if (lastServerSettings) applySettingsToUI(lastServerSettings, true);
+    settingsDirty = false;
+    probeMsg("Error: " + e + " — toggles reverted", false);
+    showToast("Settings save failed — toggles reverted");
+    return false;
+  } finally {
+    settingsSaveInFlight = false;
+  }
+}
+document.getElementById("btnSaveSettings").onclick = async function () {
+  var _ok = await saveSettingsNow("save");
+  if (_ok) { probeMsg("Saved settings.", true); showToast("Settings saved"); }
 };
 document.getElementById("btnTest").onclick = async function () {
   probeMsg("Testing connection…", true);
@@ -675,6 +737,8 @@ function setAdvLipi(m) {
 document.getElementById("advLipiPer").onclick = function () { setAdvLipi("per_region"); };
 document.getElementById("advLipiSingle").onclick = function () { setAdvLipi("single"); };
 document.getElementById("btnAdvSave").onclick = async function () {
+  if (settingsSaveInFlight) { showToast("Settings save already in progress"); return; }
+  settingsSaveInFlight = true;
   var payload = readSettings();
   payload.lipi_clean_layer_mode = advLipiMode;
   payload.enable_smart_color_mask = document.getElementById("advSmart").checked;
@@ -692,10 +756,19 @@ document.getElementById("btnAdvSave").onclick = async function () {
   if (_orm) payload.openrouter_model = _orm;
   try {
     var j = await apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    showToast(j.ok ? "Advanced settings saved" : ("Save failed: " + (j.error || "unknown")));
+    if (!j.ok) throw new Error(j.error || "unknown");
+    settingsDirty = false;
+    snapshotSettings(j.settings);
+    showToast("Advanced settings saved");
     document.getElementById("advOrKey").value = "";
     loadStatus();
-  } catch (e) { showToast("Save failed: " + e); }
+  } catch (e) {
+    if (lastServerSettings) applySettingsToUI(lastServerSettings, true);
+    settingsDirty = false;
+    showToast("Save failed: " + e + " — settings reverted");
+  } finally {
+    settingsSaveInFlight = false;
+  }
 };
 /* status polling */
 var lastPagesSig = "", lastLogCount = -1;
@@ -840,30 +913,7 @@ async function loadStatus() {
     _wb.hidden = false;
   } else { _wb.hidden = true; }
   prevRunning = running;
-  if (st.settings) {
-    var s = st.settings;
-    if (document.activeElement.id !== "somUrl") document.getElementById("somUrl").value = s.url || lsGet("mbd_som_url") || "";
-    if (s.url) lsSet("mbd_som_url", s.url);
-    if (document.activeElement.id !== "somModel") document.getElementById("somModel").value = s.model || lsGet("mbd_som_model") || "";
-    if (s.model) lsSet("mbd_som_model", s.model);
-    if (document.activeElement.id !== "somKey") document.getElementById("somKey").value = s.key || "";
-    document.getElementById("togSomState").value = s.enable_som ? "1" : "0"; renderSwSom();
-    document.getElementById("togPassState").value = s.single_pass ? "1" : "0"; renderSwPass();
-    document.getElementById("togNewState").value = s.new_session ? "1" : "0"; renderSwNew();
-    if (s.lipi_clean_layer_mode !== undefined) setAdvLipi(s.lipi_clean_layer_mode);
-    [["advSmart", "enable_smart_color_mask"], ["advGlyph", "enable_glyph_mask"], ["advFeather", "enable_inpaint_feather"], ["advBox", "enable_box_restore"]].forEach(function (kv) { if (s[kv[1]] !== undefined && document.activeElement.id !== kv[0]) document.getElementById(kv[0]).checked = !!s[kv[1]]; });
-    if (s.feather_sigma !== undefined && document.activeElement.id !== "advSigma") document.getElementById("advSigma").value = s.feather_sigma;
-    if (s.translation_engine && document.activeElement.id !== "advTransEngine") document.getElementById("advTransEngine").value = s.translation_engine;
-    if (s.ocr_engine && document.activeElement.id !== "advOcrEngine") document.getElementById("advOcrEngine").value = s.ocr_engine;
-    if (s.reading_order && document.activeElement.id !== "advOrder") document.getElementById("advOrder").value = s.reading_order;
-    if (s.openrouter_model !== undefined && document.activeElement.id !== "advOrModel") document.getElementById("advOrModel").value = s.openrouter_model || "";
-    if (s.copy_scope !== undefined && document.activeElement.id !== "copyScope") {
-      var _cs = document.getElementById("copyScope");
-      var _want = (s.copy_scope === "page" && s.copy_page) ? s.copy_page : "all";
-      _cs.dataset.want = _want;
-      if (_cs.querySelector("option[value='" + _want + "']")) _cs.value = _want;
-    }
-  }
+  if (st.settings) applySettingsToUI(st.settings, false);
   ["btnDetectSom", "btnInpaintRender", "btnFull", "btnDetectOcr", "btnRetryFailed", "btnTranslate"].forEach(function (id) { document.getElementById(id).disabled = running; });
   var p = st.progress || { current: 0, total: 1, stage: "", detail: "" };
   var pct = p.total > 0 ? Math.round(100 * (p.current || 0) / p.total) : 0;

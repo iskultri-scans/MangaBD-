@@ -61,6 +61,35 @@ _ACTION_KEYS = {
     "resume_last": "run_resume_last",
     "reset": "run_reset",
 }
+_SETTINGS_ALIASES = {"som_single_pass": "single_pass", "som_one_pass_mode": "single_pass",
+                     "SOM_SINGLE_PASS": "single_pass", "SOM_ONE_PASS_MODE": "single_pass",
+                     "ENABLE_SOM_VLM": "enable_som", "NEW_SESSION": "new_session"}
+
+
+def _canonical_from_payload(payload):
+    """Canonical settings dict from any client/host payload.
+
+    Canonical lowercase keys win over aliases (som_single_pass /
+    som_one_pass_mode / SOM_SINGLE_PASS / SOM_ONE_PASS_MODE /
+    ENABLE_SOM_VLM / NEW_SESSION); alias mirrors are then synced to the
+    canonical value so a stale alias can never clobber a fresh toggle.
+    """
+    payload = payload or {}
+    out = {}
+    for k in _SETTINGS_KEYS:
+        if k in _SETTINGS_ALIASES:
+            continue
+        if k in payload:
+            out[k] = payload[k]
+    for alias, canon in _SETTINGS_ALIASES.items():
+        if canon not in out and alias in payload:
+            out[canon] = payload[alias]
+    if "single_pass" in out:
+        out["som_single_pass"] = out["single_pass"]
+        out["som_one_pass_mode"] = out["single_pass"]
+    return out
+
+
 _SETTINGS_KEYS = ("url", "model", "key", "enable_som", "single_pass", "som_single_pass",
                   "som_one_pass_mode", "new_session",
                   "lipi_clean_layer_mode", "enable_smart_color_mask", "enable_glyph_mask",
@@ -132,11 +161,29 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         "started_at": 0.0, "last_elapsed_s": 0.0,
         "last_result": {"action": "", "status": "idle", "message": "", "count": 0},
     }
-    try:
-        if callable(callbacks.get("get_settings")):
-            state["settings"].update(callbacks["get_settings"]() or {})
-    except Exception:
-        pass
+    def _refresh_settings_from_host():
+        """Sync app state from the host notebook via get_settings().
+
+        The notebook globals are the single source of truth: status polls
+        and post-save responses must report what apply_settings actually
+        mutated, never a stale app-side copy. The OpenRouter key is
+        write-only and is never pulled back from the host getter.
+        """
+        fn = callbacks.get("get_settings")
+        if not callable(fn):
+            return
+        try:
+            fresh = fn() or {}
+        except Exception:
+            return
+        if not isinstance(fresh, dict):
+            return
+        for k, v in _canonical_from_payload(fresh).items():
+            if k == "openrouter_key":
+                continue
+            state["settings"][k] = v
+
+    _refresh_settings_from_host()
 
     def _log(line):
         try:
@@ -297,6 +344,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
     @app.get("/api/status")
     def api_status(request: Request):
         _require(request)
+        _refresh_settings_from_host()
         _elapsed = round(time.time() - float(state.get("started_at") or time.time()), 1) if state["running"] else float(state.get("last_elapsed_s", 0) or 0)
         _prog = None
         if isinstance(state.get("progress"), dict):
@@ -359,14 +407,14 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
     @app.post("/api/settings")
     def api_settings(request: Request, payload: dict):
         _require(request)
-        for k in _SETTINGS_KEYS:
-            if k in (payload or {}):
-                state["settings"][k] = payload[k]
+        for k, v in _canonical_from_payload(payload).items():
+            state["settings"][k] = v
         try:
             if callable(callbacks.get("apply_settings")):
                 callbacks["apply_settings"](dict(state["settings"]))
         except Exception as exc:
             return JSONResponse({"ok": False, "error": str(exc)[:200], "settings": _public_settings()}, status_code=500)
+        _refresh_settings_from_host()
         _log("settings updated")
         return {"ok": True, "settings": _public_settings()}
 
