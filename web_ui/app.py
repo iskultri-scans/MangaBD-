@@ -27,6 +27,7 @@ callbacks keys (all optional):
   export_ai_text() -> path                # ai_text_export.txt (manual flow)
   export_ai_payload() -> path             # external-AI copy payload .txt
   import_manual_text(text) -> int         # apply_translations_from_text()
+  after_upload(saved_names) -> list       # sync staged uploads into manifest (optional)
   export_lipi() -> path                   # chapter .lipi
   export_png_zip() -> path                # lossless PNG ZIP
   export_sidecars() -> path               # .lipi.json sidecar ZIP
@@ -354,9 +355,10 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             _prog.setdefault("message", _prog.get("detail", "") or _prog.get("stage", ""))
             _tot = int(_prog.get("total") or 1)
             _prog["pct"] = round(100.0 * int(_prog.get("current") or 0) / _tot, 1) if _tot > 0 else 0.0
+        _pages = _pages_payload()
         return {"running": state["running"], "action": state["action"],
                 "progress": _prog, "log": list(state["log"]),
-                "last_error": state["last_error"], "pages": _pages_payload(),
+                "last_error": state["last_error"], "pages": _pages, "pages_count": len(_pages),
                 "input_images": list_input_images(input_dir), "settings": _public_settings(),
                 "elapsed_s": _elapsed, "last_result": dict(state.get("last_result") or {}),
                 "result_status": (state.get("last_result") or {}).get("status", ""),
@@ -379,6 +381,24 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             (input_dir / name).write_bytes(data)
             saved.append(name)
             _log(f"uploaded {name} ({len(data)} bytes)")
+        _hook = callbacks.get("after_upload")
+        if callable(_hook):
+            try:
+                import inspect as _insp_up
+                try:
+                    _params = list(_insp_up.signature(_hook).parameters.values())
+                    _takes = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL) for p in _params)
+                except (TypeError, ValueError):
+                    _takes = True
+                _res = _hook(saved) if _takes else _hook()
+            except Exception as exc:  # staged files are saved either way
+                _log(f"after_upload hook failed: {str(exc)[:200]}")
+            else:
+                try:
+                    _n = len(_res) if _res is not None else 0
+                except Exception:
+                    _n = 0
+                _log(f"after_upload synced {_n} page(s) into manifest")
         return {"saved": saved, "count": len(saved), "total": len(list_input_images(input_dir))}
 
     @app.get("/api/file/{name}")

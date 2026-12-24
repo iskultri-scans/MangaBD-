@@ -935,7 +935,7 @@ async function loadStatus() {
   }
   var imgs = st.input_images || [];
   var pages = st.pages || [];
-  document.getElementById("mPages").textContent = String(pages.length || imgs.length);
+  document.getElementById("mPages").textContent = String((typeof st.pages_count === "number") ? st.pages_count : (pages.length || imgs.length));
   document.getElementById("mReady").textContent = String(pages.filter(function (x) { return x.status && x.status !== "uploaded"; }).length);
   document.getElementById("mEngine").textContent = (st.settings && st.settings.enable_som) ? "SoM" : "Local";
   document.getElementById("fileCountBadge").textContent = imgs.length + " files";
