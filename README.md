@@ -38,7 +38,6 @@ MangaBD V12 is an AI-assisted manga translation and typesetting pipeline built f
 | `MangaBD_V12.ipynb` | The complete pipeline notebook (Colab & Kaggle) |
 | `models/` | Vendored OCR model weights (kellenok / baberu) |
 | `assets/fonts/` | Vendored fallback font used by the renderer |
-| `agents/` | Project context and development notes |
 
 ## About
 
