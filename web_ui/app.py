@@ -27,7 +27,7 @@ callbacks keys (all optional):
   export_ai_text() -> path                # ai_text_export.txt (manual flow)
   export_ai_payload() -> path             # external-AI copy payload .txt
   import_manual_text(text) -> int         # apply_translations_from_text()
-  after_upload(saved_names) -> list       # sync staged uploads into manifest (optional)
+  after_upload(saved_names) -> {synced, replaced} | list  # sync staged uploads into manifest (optional)
   export_lipi() -> path                   # chapter .lipi
   export_png_zip() -> path                # lossless PNG ZIP
   export_sidecars() -> path               # .lipi.json sidecar ZIP
@@ -381,6 +381,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             (input_dir / name).write_bytes(data)
             saved.append(name)
             _log(f"uploaded {name} ({len(data)} bytes)")
+        _synced, _replaced = [], []
         _hook = callbacks.get("after_upload")
         if callable(_hook):
             try:
@@ -394,12 +395,18 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             except Exception as exc:  # staged files are saved either way
                 _log(f"after_upload hook failed: {str(exc)[:200]}")
             else:
-                try:
-                    _n = len(_res) if _res is not None else 0
-                except Exception:
-                    _n = 0
-                _log(f"after_upload synced {_n} page(s) into manifest")
-        return {"saved": saved, "count": len(saved), "total": len(list_input_images(input_dir))}
+                if isinstance(_res, dict):
+                    _synced = list(_res.get("synced") or [])
+                    _replaced = list(_res.get("replaced") or [])
+                elif _res is not None:
+                    try:
+                        _synced = list(_res)
+                    except Exception:
+                        _synced = []
+                _log(f"after_upload synced {len(_synced)} page(s) into manifest"
+                     + (f" (replaced: {', '.join(str(x) for x in _replaced)})" if _replaced else ""))
+        return {"saved": saved, "count": len(saved), "total": len(list_input_images(input_dir)),
+                "manifest_synced": [str(x) for x in _synced], "manifest_replaced": [str(x) for x in _replaced]}
 
     @app.get("/api/file/{name}")
     def api_file(request: Request, name: str):
