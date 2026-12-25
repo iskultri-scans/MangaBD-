@@ -409,9 +409,12 @@
       <span><span class="expt">Full .LIPI Package <span class="recpill">RECOMMENDED</span></span><br><span class="expd">Layered LipiManga Studio ZIP with RegionLayers and Bengali fonts</span></span>
       <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
     </a>
+    <div class="seg" id="fmtSeg" style="margin-bottom:10px">
+      <button id="fmtJpeg">JPEG</button><button id="fmtWebp" class="on">WebP</button><button id="fmtPng">PNG</button>
+    </div>
     <a class="expitem" id="dlPng" href="#">
       <span class="expicon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></span>
-      <span><span class="expt">Rendered Pages (PNG ZIP)</span><br><span class="expd">Flattened high-resolution pages ready to publish</span></span>
+      <span><span class="expt" id="dlPngTitle">Rendered Pages (WebP ZIP)</span><br><span class="expd">Flattened high-resolution pages ready to publish</span></span>
       <span class="chev"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
     </a>
     <a class="expitem" id="dlSidecars" href="#">
@@ -678,6 +681,28 @@ function probeMsg(text, ok) {
   el.textContent = text;
   el.className = ok ? "ok" : "err";
 }
+var exportFormat = "webp";
+function setExportFormat(f, save) {
+  var _f = (f === "jpg") ? "jpeg" : (f || "webp");
+  if (["jpeg", "webp", "png"].indexOf(_f) < 0) _f = "webp";
+  exportFormat = _f;
+  [["fmtJpeg", "jpeg"], ["fmtWebp", "webp"], ["fmtPng", "png"]].forEach(function (kv) {
+    var _el = document.getElementById(kv[0]);
+    if (_el) _el.classList.toggle("on", kv[1] === _f);
+  });
+  var _t = document.getElementById("dlPngTitle");
+  if (_t) _t.textContent = "Rendered Pages (" + _f.toUpperCase() + " ZIP)";
+  var _d = document.getElementById("dlPng");
+  if (_d) _d.href = withToken("/api/export/png?format=" + _f);
+  if (save) {
+    apiJson("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ export_format: _f }) }).then(function (j) {
+      showToast(j.ok ? ("Export format: " + _f.toUpperCase()) : ("Format save failed: " + (j.error || "unknown")));
+    }).catch(function (e) { showToast("Format save failed: " + e); });
+  }
+}
+["fmtJpeg", "fmtWebp", "fmtPng"].forEach(function (id) {
+  document.getElementById(id).onclick = function () { setExportFormat(id === "fmtJpeg" ? "jpeg" : (id === "fmtWebp" ? "webp" : "png"), true); };
+});
 function updateWmChip(s) {
   var el = document.getElementById("wmChip");
   if (!el || !s) return;
@@ -717,6 +742,7 @@ function applySettingsToUI(s, force) {
     _cs.dataset.want = _want;
     if (_cs.querySelector("option[value='" + _want + "']")) _cs.value = _want;
   }
+  if (s.export_format) setExportFormat(s.export_format, false);
   updateWmChip(s);
   snapshotSettings(s);
 }
@@ -1123,7 +1149,7 @@ async function loadStatus() {
     renderPreview();
   }
   document.getElementById("dlLipi").href = withToken("/api/export/lipi");
-  document.getElementById("dlPng").href = withToken("/api/export/png");
+  document.getElementById("dlPng").href = withToken("/api/export/png?format=" + exportFormat);
   document.getElementById("dlSidecars").href = withToken("/api/export/sidecars");
 }
 var pollFailures = 0, lastOkAt = 0;

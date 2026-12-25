@@ -29,7 +29,7 @@ callbacks keys (all optional):
   import_manual_text(text) -> int         # apply_translations_from_text()
   after_upload(saved_names) -> {synced, replaced} | list  # sync staged uploads into manifest (optional)
   export_lipi() -> path                   # chapter .lipi
-  export_png_zip() -> path                # lossless PNG ZIP
+  export_png_zip(format=None) -> path     # chapter ZIP: jpeg|webp|png (None = host setting)
   export_sidecars() -> path               # .lipi.json sidecar ZIP
   export_single_lipi(page_name) -> path   # one-page .lipi
   page_image_path(page_id, kind) -> path  # kind: original|final|clean
@@ -88,6 +88,14 @@ def _canonical_from_payload(payload):
     if "single_pass" in out:
         out["som_single_pass"] = out["single_pass"]
         out["som_one_pass_mode"] = out["single_pass"]
+    if "export_format" in out:
+        _ef = str(out.get("export_format") or "").strip().lower()
+        if _ef == "jpg":
+            _ef = "jpeg"
+        if _ef in ("jpeg", "webp", "png"):
+            out["export_format"] = _ef
+        else:
+            del out["export_format"]
     return out
 
 
@@ -114,7 +122,8 @@ _SETTINGS_KEYS = ("url", "model", "key", "enable_som", "single_pass", "som_singl
                   "enable_inpaint_feather", "feather_sigma", "enable_box_restore",
                   "translation_engine", "ocr_engine", "reading_order", "openrouter_key",
                   "openrouter_model", "copy_scope", "copy_page",
-                  "watermark_enabled", "watermark_text", "watermark_position", "watermark_opacity")
+                  "watermark_enabled", "watermark_text", "watermark_position", "watermark_opacity",
+                  "export_format")
 
 
 def _check_token(headers, token):
@@ -178,7 +187,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                      "enable_box_restore": False, "translation_engine": "manual",
                      "ocr_engine": "auto", "reading_order": "reading_order", "openrouter_key": "",
                      "watermark_enabled": False, "watermark_text": "",
-                     "watermark_position": "bottom-right", "watermark_opacity": 0.45},
+                     "watermark_position": "bottom-right", "watermark_opacity": 0.45,
+                     "export_format": "webp"},
         "workspace": {"series": "default", "season": "S1", "chapter": "Ch01"},
         "input_dir": str(input_dir),
         "started_at": 0.0, "last_elapsed_s": 0.0,
@@ -668,8 +678,28 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         fn = callbacks.get(_map.get(kind, ""))
         if fn is None:
             raise HTTPException(status_code=501, detail=f"export '{kind}' is not wired in this host")
+        _fmt = None
+        if kind == "png":
+            try:
+                _q = dict(getattr(request, "query_params", {}) or {})
+            except Exception:
+                _q = {}
+            _fmt = str(_q.get("format") or "").strip().lower() or None
+            if _fmt == "jpg":
+                _fmt = "jpeg"
+            if _fmt is not None and _fmt not in ("jpeg", "webp", "png"):
+                return JSONResponse({"ok": False, "error": f"unsupported export format '{_fmt}'"}, status_code=400)
         try:
-            _p = fn()
+            if kind == "png":
+                import inspect as _insp_ex
+                try:
+                    _params = list(_insp_ex.signature(fn).parameters.values())
+                    _takes = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL) for p in _params)
+                except (TypeError, ValueError):
+                    _takes = True
+                _p = fn(_fmt) if _takes else fn()
+            else:
+                _p = fn()
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)[:240])
         if not _p or not Path(str(_p)).is_file():
