@@ -378,6 +378,7 @@
         <span class="seg" style="margin-left:auto">
           <button id="logAll" class="on">All</button><button id="logErr">Errors</button>
         </span>
+        <button class="iconbtn" id="btnLogClear" title="Clear log" aria-label="Clear log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
         <button class="iconbtn" id="btnLogCopy" title="Copy log" aria-label="Copy log"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2v2"/></svg></button>
         <span class="badge neutral" id="runBadge">Idle</span></div>
       <div class="progbar-top"><span id="progText">Ready.</span><span><span class="mut" id="updAgo" style="font-size:11px;margin-right:8px"></span><span id="progPct">0%</span></span></div>
@@ -488,6 +489,10 @@ function withToken(url) {
   if (!TOKEN) return url;
   return url + (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
 }
+function withRev(url) {
+  if (!url) return url;
+  return url + (url.indexOf("?") >= 0 ? "&" : "?") + "v=" + mediaRev;
+}
 function apiFail(resp) {
   if (resp.status === 401) {
     var t = prompt("Access token required:");
@@ -590,6 +595,7 @@ async function wsSwitch() {
     renderWsList(j.projects || []);
     document.getElementById("wsMsg").textContent = "Active: " + wsActive.series + " / " + wsActive.season + " / " + wsActive.chapter + " — " + (j.pages_count || 0) + " page(s)";
     showToast("Workspace switched: " + wsActive.series + " " + wsActive.season + " " + wsActive.chapter);
+    clearLocalPages();
     loadStatus();
   } catch (e) {
     document.getElementById("wsMsg").textContent = "Switch failed: " + e;
@@ -801,7 +807,7 @@ document.getElementById("btnWebReset").onclick = function () {
   document.getElementById("confirmMsg").textContent = "Checkpoint reset clears the current translation progress. Continue?";
   document.getElementById("confirmModal").hidden = false;
 };
-document.getElementById("btnWebNewSession").onclick = function () { runAction("new_session"); };
+document.getElementById("btnWebNewSession").onclick = function () { clearLocalPages(); runAction("new_session"); };
 document.getElementById("btnUploadNewSession").onclick = function () {
   pendingAction = "new_session";
   document.getElementById("confirmMsg").textContent = "Start a new session? Staged uploads will be cleared — switch chapters cleanly.";
@@ -809,7 +815,7 @@ document.getElementById("btnUploadNewSession").onclick = function () {
 };
 document.getElementById("btnWebResume").onclick = function () { runAction("resume_last"); };
 document.getElementById("cfCancel").onclick = function () { document.getElementById("confirmModal").hidden = true; };
-document.getElementById("cfOk").onclick = function () { document.getElementById("confirmModal").hidden = true; if (pendingAction) runAction(pendingAction); };
+document.getElementById("cfOk").onclick = function () { document.getElementById("confirmModal").hidden = true; if (pendingAction) { if (pendingAction === "new_session" || pendingAction === "reset") clearLocalPages(); runAction(pendingAction); } };
 document.getElementById("confirmModal").addEventListener("click", function (e) { if (e.target === e.currentTarget) e.currentTarget.hidden = true; });
 document.getElementById("btnDetectSom").onclick = function () { guardedRun("detect_som"); };
 document.getElementById("btnInpaintRender").onclick = function () { runAction("inpaint_render"); };
@@ -894,7 +900,7 @@ function setPreviewMode(m) {
     var want = (m === "final" && img.dataset.fin) ? img.dataset.fin : img.dataset.orig;
     if (want) img.src = want;
     var tag = img.parentNode.querySelector(".tag");
-    if (tag) tag.textContent = (m === "final" && img.dataset.fin) ? "FINAL" : "ORIG";
+    if (tag) tag.textContent = (m === "final" && img.dataset.fin) ? (img.dataset.status === "rendered" ? "FINAL" : "CLEAN") : "ORIG";
   });
 }
 document.getElementById("segFinal").onclick = function () { setPreviewMode("final"); };
@@ -955,6 +961,7 @@ document.getElementById("btnAdvSave").onclick = async function () {
 };
 /* status polling */
 var lastPagesSig = "", lastLogCount = -1;
+var mediaRev = 0;
 var lastLogLines = [], logFilter = "all";
 function renderLog() {
   var el = document.getElementById("log");
@@ -980,6 +987,11 @@ async function copyTextToClipboard(txt, msg) {
 document.getElementById("logAll").onclick = function () { logFilter = "all"; document.getElementById("logAll").classList.add("on"); document.getElementById("logErr").classList.remove("on"); renderLog(); };
 document.getElementById("logErr").onclick = function () { logFilter = "errors"; document.getElementById("logErr").classList.add("on"); document.getElementById("logAll").classList.remove("on"); renderLog(); };
 document.getElementById("btnLogCopy").onclick = function () { copyTextToClipboard(lastLogLines.join("\n"), "Log copied"); };
+document.getElementById("btnLogClear").onclick = async function () {
+  lastLogLines = []; lastLogCount = -1; renderLog();
+  try { await apiJson("/api/logs/clear", { method: "POST" }); } catch (e) {}
+  loadStatus();
+};
 function setPill(mode, text) {
   var pill = document.getElementById("connPill");
   pill.className = "pill" + (mode === "running" ? " running" : mode === "offline" ? " offline" : "");
@@ -1007,11 +1019,11 @@ function renderPreview() {
   empty.style.display = "none";
   grid.innerHTML = list.map(function (pg, i) {
     var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
-    var fin = pg.final_url || "";
+    var fin = pg.final_url || pg.clean_url || "";
     var showFin = previewMode === "final" && fin;
     return "<div class=\"pcard\" data-idx=\"" + i + "\"><div class=\"pframe\">" +
-      "<img src=\"" + withToken(showFin ? fin : orig) + "\" data-orig=\"" + withToken(orig) + "\" data-fin=\"" + withToken(fin) + "\">" +
-      "<span class=\"tag\">" + (showFin ? "FINAL" : "ORIG") + "</span></div>" +
+      "<img src=\"" + withRev(withToken(showFin ? fin : orig)) + "\" data-orig=\"" + withRev(withToken(orig)) + "\" data-fin=\"" + withRev(withToken(fin)) + "\" data-status=\"" + (pg.status || "") + "\">" +
+      "<span class=\"tag\">" + (showFin ? (pg.status === "rendered" ? "FINAL" : "CLEAN") : "ORIG") + "</span></div>" +
       "<div class=\"pfoot\"><span class=\"fn\" title=\"" + (pg.name || pg.id) + "\">" + (pg.name || pg.id) + "</span>" +
       "<span class=\"badge" + (pg.status === "rendered" ? " ok" : " neutral") + "\">" + (pg.status || "") + "</span></div></div>";
   }).join("");
@@ -1040,9 +1052,9 @@ function closeLightbox() { document.getElementById("lightbox").hidden = true; }
 function updateLightbox() {
   var pg = lbList[lbIndex]; if (!pg) return;
   var orig = pg.original_url || ("/api/file/" + encodeURIComponent(pg.name || pg.id));
-  var fin = pg.final_url || "";
+  var fin = pg.final_url || pg.clean_url || "";
   var useFin = lbMode === "final" && fin;
-  document.getElementById("lbImg").src = withToken(useFin ? fin : orig);
+  document.getElementById("lbImg").src = withRev(withToken(useFin ? fin : orig));
   document.getElementById("lbName").textContent = pg.name || pg.id;
   document.getElementById("lbPos").textContent = (lbIndex + 1) + " / " + lbList.length;
   document.getElementById("lbSegFinal").classList.toggle("on", lbMode === "final");
@@ -1063,6 +1075,13 @@ document.addEventListener("keydown", function (e) {
   else if (e.key === "ArrowLeft") document.getElementById("lbPrev").click();
   else if (e.key === "ArrowRight") document.getElementById("lbNext").click();
 });
+function clearLocalPages() {
+  lastPages = [];
+  lastPagesSig = "";
+  renderPreview();
+  var th = document.getElementById("thumbs");
+  if (th) th.innerHTML = "";
+}
 async function loadStatus() {
   var st;
   try {
@@ -1077,6 +1096,7 @@ async function loadStatus() {
     return;
   }
   pollFailures = 0; lastOkAt = Date.now();
+  if (typeof st.media_rev === "number") mediaRev = st.media_rev;
   document.getElementById("connBanner").hidden = true;
   updateAgo();
   var running = !!st.running;
@@ -1127,7 +1147,7 @@ async function loadStatus() {
   document.getElementById("thumbs").innerHTML = imgs.map(function (im) {
     var pg = byName[im.name];
     var done = pg && pg.status && pg.status !== "uploaded";
-    return "<div class=\"tcell\"><img src=\"" + withToken("/api/file/" + encodeURIComponent(im.name)) + "\">" +
+    return "<div class=\"tcell\"><img src=\"" + withRev(withToken("/api/file/" + encodeURIComponent(im.name))) + "\">" +
       "<span class=\"sdot" + (done ? " done" : "") + "\"></span>" +
       "<div class=\"fn\" title=\"" + im.name + "\">" + im.name + "</div></div>";
   }).join("");
@@ -1169,9 +1189,9 @@ try {
 } catch (e) {}
 function schedulePoll() {
   var delay = pollFailures >= 4 ? 8000 : (pollFailures >= 1 ? 5000 : 2500);
-  setTimeout(async function () { await loadStatus(); schedulePoll(); }, delay);
+  setTimeout(async function () { try { await loadStatus(); } finally { schedulePoll(); } }, delay);
 }
-loadStatus().then(function () { schedulePoll(); });
+loadStatus().then(function () { schedulePoll(); }, function () { schedulePoll(); });
 </script>
 </body>
 </html>

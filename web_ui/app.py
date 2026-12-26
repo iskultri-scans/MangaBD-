@@ -178,7 +178,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         "running": False,
         "action": "",
         "progress": None,
-        "log": deque(maxlen=200),
+        "log": deque(maxlen=400),  # rolling tail: newest 400 lines kept, oldest dropped
+        "media_rev": 0,
         "last_error": "",
         "settings": {"url": "", "model": "qwen3-vl:8b-instruct", "key": "ollama",
                      "enable_som": False, "single_pass": False, "new_session": False,
@@ -301,6 +302,11 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         state["action"] = action
         state["last_error"] = ""
         state["progress"] = {"current": 0, "total": 1, "page": "", "stage": "start", "detail": "starting…"}
+        try:
+            state["log"].clear()
+        except Exception:
+            pass
+        _log(f"[job] Started {action} at {time.strftime('%H:%M:%S')}")
 
         def _cb(cur, total, pid, stage, detail=""):
             state["progress"] = {"current": int(cur or 0), "total": int(total or 1),
@@ -359,8 +365,13 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             state["last_result"] = {"action": action, "status": "error", "message": str(exc)[:300], "count": 0}
             _log(f"ERROR ({action}): {exc}")
         finally:
-            sys.stdout, sys.stderr = old_out, old_err
+            try:
+                sys.stdout, sys.stderr = old_out, old_err
+            except Exception:
+                pass
             state["last_elapsed_s"] = round(time.time() - float(state.get("started_at") or time.time()), 1)
+            if (state.get("last_result") or {}).get("status") == "done":
+                state["media_rev"] = int(state.get("media_rev") or 0) + 1
             state["running"] = False
             state["progress"] = None
             try:
@@ -394,13 +405,24 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             _tot = int(_prog.get("total") or 1)
             _prog["pct"] = round(100.0 * int(_prog.get("current") or 0) / _tot, 1) if _tot > 0 else 0.0
         _pages = _pages_payload()
-        return {"running": state["running"], "action": state["action"],
-                "progress": _prog, "log": list(state["log"]),
-                "last_error": state["last_error"], "pages": _pages, "pages_count": len(_pages),
-                "input_images": list_input_images(_input_dir_now()), "settings": _public_settings(),
-                "elapsed_s": _elapsed, "last_result": dict(state.get("last_result") or {}),
-                "result_status": (state.get("last_result") or {}).get("status", ""),
-                "result_message": (state.get("last_result") or {}).get("message", "")}
+        return JSONResponse({"running": state["running"], "action": state["action"],
+                             "progress": _prog, "log": list(state["log"]),
+                             "last_error": state["last_error"], "pages": _pages, "pages_count": len(_pages),
+                             "input_images": list_input_images(_input_dir_now()), "settings": _public_settings(),
+                             "elapsed_s": _elapsed, "last_result": dict(state.get("last_result") or {}),
+                             "result_status": (state.get("last_result") or {}).get("status", ""),
+                             "result_message": (state.get("last_result") or {}).get("message", ""),
+                             "media_rev": int(state.get("media_rev") or 0)},
+                            headers={"Cache-Control": "no-store"})
+
+    @app.post("/api/logs/clear")
+    def api_logs_clear(request: Request):
+        _require(request)
+        try:
+            state["log"].clear()
+        except Exception:
+            pass
+        return {"ok": True}
 
     @app.get("/api/images")
     def api_images(request: Request):
@@ -447,6 +469,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                         _synced = []
                 _log(f"after_upload synced {len(_synced)} page(s) into manifest"
                      + (f" (replaced: {', '.join(str(x) for x in _replaced)})" if _replaced else ""))
+        if saved:
+            state["media_rev"] = int(state.get("media_rev") or 0) + 1
         return {"saved": saved, "count": len(saved), "total": len(list_input_images(_input_dir_now())),
                 "manifest_synced": [str(x) for x in _synced], "manifest_replaced": [str(x) for x in _replaced]}
 
@@ -456,7 +480,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         p = _input_dir_now() / _safe_basename(name)
         if not p.is_file():
             raise HTTPException(status_code=404, detail="file not found")
-        return FileResponse(str(p), filename=p.name)
+        return FileResponse(str(p), filename=p.name,
+                            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
 
     @app.post("/api/run/{action}")
     def api_run(request: Request, action: str):
@@ -667,6 +692,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                 if (_pr.get("series"), _pr.get("season"), _pr.get("chapter")) == (_triple["series"], _triple["season"], _triple["chapter"]):
                     _pcount = _pr.get("pages_count", 0)
                     break
+        state["media_rev"] = int(state.get("media_rev") or 0) + 1
         _log(f"workspace selected: {_triple['series']}/{_triple['season']}/{_triple['chapter']}")
         return {"ok": True, "active": _triple, "input_dir": str(state.get("input_dir") or ""),
                 "pages_count": int(_pcount or 0), "projects": list(_listing.get("projects") or [])}
@@ -702,6 +728,10 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                 _p = fn()
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)[:240])
+        if isinstance(_p, dict):
+            return JSONResponse({"detail": str(_p.get("error") or _p.get("detail") or "export failed")}, status_code=400)
+        if isinstance(_p, (tuple, list)):
+            _p = next((str(x) for x in _p if isinstance(x, (str, Path))), None)
         if not _p or not Path(str(_p)).is_file():
             raise HTTPException(status_code=404, detail="export produced no file")
         return FileResponse(str(_p), filename=Path(str(_p)).name)
@@ -716,6 +746,10 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             _p = fn(page_name)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)[:240])
+        if isinstance(_p, dict):
+            return JSONResponse({"detail": str(_p.get("error") or _p.get("detail") or "export failed")}, status_code=400)
+        if isinstance(_p, (tuple, list)):
+            _p = next((str(x) for x in _p if isinstance(x, (str, Path))), None)
         if not _p or not Path(str(_p)).is_file():
             raise HTTPException(status_code=404, detail="export produced no file")
         return FileResponse(str(_p), filename=Path(str(_p)).name)
@@ -732,7 +766,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             raise HTTPException(status_code=500, detail=str(exc)[:240])
         if not _p or not Path(str(_p)).is_file():
             raise HTTPException(status_code=404, detail="image not found")
-        return FileResponse(str(_p), filename=Path(str(_p)).name)
+        return FileResponse(str(_p), filename=Path(str(_p)).name,
+                            headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0", "Pragma": "no-cache"})
 
     return app
 
