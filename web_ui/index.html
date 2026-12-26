@@ -221,24 +221,6 @@
   <div id="connBanner" class="connbanner" hidden><span>Connection lost — retrying...</span><button id="btnRetry">Retry</button></div>
 
   <section id="tab-upload" class="on">
-    <div class="card" style="padding:12px 14px">
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;color:var(--accent-hover)"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-        <span class="badge" id="wsPill">default / S1 / Ch01</span>
-        <button class="btn" id="btnWsToggle" style="width:auto;margin-left:auto;padding:7px 12px;font-size:12.5px">Switch Chapter</button>
-      </div>
-      <div id="wsForm" hidden style="margin-top:12px">
-        <label class="fld" for="wsSeries">Series</label>
-        <input type="text" id="wsSeries" placeholder="MyManga" autocomplete="off">
-        <label class="fld" for="wsSeason">Season</label>
-        <input type="text" id="wsSeason" placeholder="S1" autocomplete="off">
-        <label class="fld" for="wsChapter">Chapter</label>
-        <input type="text" id="wsChapter" placeholder="Ch02" autocomplete="off">
-        <button class="btn primary" id="btnWsSwitch" style="margin-top:10px">Switch / Create</button>
-        <div id="wsList" style="margin-top:10px"></div>
-        <p class="mut" id="wsMsg" style="margin:8px 0 0"></p>
-      </div>
-    </div>
     <div class="metrics">
       <div class="metric"><div class="v" id="mPages">0</div><div class="k">Pages</div></div>
       <div class="metric"><div class="v" id="mReady">0</div><div class="k">Ready</div></div>
@@ -548,68 +530,6 @@ async function uploadFiles(files) {
     loadStatus();
   } catch (e) { showToast("Upload failed: " + e); }
 }
-/* chapter switcher */
-var wsActive = { series: "default", season: "S1", chapter: "Ch01" };
-function wsEscape(v) { return String(v == null ? "" : v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-function renderWsPill() {
-  document.getElementById("wsPill").textContent = wsActive.series + " / " + wsActive.season + " / " + wsActive.chapter;
-  document.getElementById("wsSeries").value = wsActive.series === "default" ? "" : wsActive.series;
-  document.getElementById("wsSeason").value = wsActive.season;
-  document.getElementById("wsChapter").value = wsActive.chapter;
-}
-function renderWsList(list) {
-  var el = document.getElementById("wsList");
-  if (!list || !list.length) { el.innerHTML = '<p class="mut" style="margin:0">No saved chapters yet — name one above and tap Switch / Create.</p>'; return; }
-  el.innerHTML = list.map(function (p) {
-    return '<button class="btn" data-ws-series="' + wsEscape(p.series) + '" data-ws-season="' + wsEscape(p.season) + '" data-ws-chapter="' + wsEscape(p.chapter) + '" style="width:auto;padding:8px 12px;font-size:12.5px;margin:0 6px 6px 0">' + wsEscape(p.series) + " / " + wsEscape(p.season) + " / " + wsEscape(p.chapter) + " (" + (p.pages_count || 0) + ")</button>";
-  }).join("");
-  el.querySelectorAll("button[data-ws-series]").forEach(function (b) {
-    b.onclick = function () {
-      document.getElementById("wsSeries").value = b.dataset.wsSeries;
-      document.getElementById("wsSeason").value = b.dataset.wsSeason;
-      document.getElementById("wsChapter").value = b.dataset.wsChapter;
-      wsSwitch();
-    };
-  });
-}
-async function loadProjects() {
-  try {
-    var j = await apiJson("/api/projects");
-    if (j && j.active) { wsActive = j.active; renderWsPill(); }
-    if (j) renderWsList(j.projects || []);
-  } catch (e) {}
-}
-async function wsSwitch() {
-  var btn = document.getElementById("btnWsSwitch");
-  var payload = {
-    series: document.getElementById("wsSeries").value.trim() || "default",
-    season: document.getElementById("wsSeason").value.trim() || "S1",
-    chapter: document.getElementById("wsChapter").value.trim() || "Ch01"
-  };
-  btn.disabled = true;
-  try {
-    var j = await apiJson("/api/projects/select", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-    if (!j.ok) throw new Error(j.error || "switch failed");
-    if (j.active) wsActive = j.active;
-    renderWsPill();
-    renderWsList(j.projects || []);
-    document.getElementById("wsMsg").textContent = "Active: " + wsActive.series + " / " + wsActive.season + " / " + wsActive.chapter + " — " + (j.pages_count || 0) + " page(s)";
-    showToast("Workspace switched: " + wsActive.series + " " + wsActive.season + " " + wsActive.chapter);
-    clearLocalPages();
-    loadStatus();
-  } catch (e) {
-    document.getElementById("wsMsg").textContent = "Switch failed: " + e;
-    showToast("Workspace switch failed: " + e);
-  } finally { btn.disabled = false; }
-}
-document.getElementById("btnWsToggle").onclick = function () {
-  var f = document.getElementById("wsForm");
-  f.hidden = !f.hidden;
-  if (!f.hidden) loadProjects();
-};
-document.getElementById("btnWsSwitch").onclick = function () { wsSwitch(); };
-renderWsPill();
-loadProjects();
 /* switches */
 function bindSwitch(id, on) {
   var el = document.getElementById(id);

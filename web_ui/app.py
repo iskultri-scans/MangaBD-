@@ -99,23 +99,6 @@ def _canonical_from_payload(payload):
     return out
 
 
-def _sanitize_slug(value, default):
-    """Safe folder slug: strips path separators/traversal, caps length."""
-    _s = str(value or "").strip().replace("\\", "-").replace("/", "-")
-    _s = re.sub(r"[^A-Za-z0-9._-]+", "-", _s)
-    while ".." in _s:
-        _s = _s.replace("..", "-")
-    _s = _s.strip("-._")[:64].strip("-._")
-    return _s or default
-
-
-def _sanitize_workspace(payload):
-    payload = payload or {}
-    return {"series": _sanitize_slug(payload.get("series"), "default"),
-            "season": _sanitize_slug(payload.get("season"), "S1"),
-            "chapter": _sanitize_slug(payload.get("chapter"), "Ch01")}
-
-
 _SETTINGS_KEYS = ("url", "model", "key", "enable_som", "single_pass", "som_single_pass",
                   "som_one_pass_mode", "new_session",
                   "lipi_clean_layer_mode", "enable_smart_color_mask", "enable_glyph_mask",
@@ -190,8 +173,6 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                      "watermark_enabled": False, "watermark_text": "",
                      "watermark_position": "bottom-right", "watermark_opacity": 0.45,
                      "export_format": "webp"},
-        "workspace": {"series": "default", "season": "S1", "chapter": "Ch01"},
-        "input_dir": str(input_dir),
         "started_at": 0.0, "last_elapsed_s": 0.0,
         "last_result": {"action": "", "status": "idle", "message": "", "count": 0},
     }
@@ -217,12 +198,6 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                 continue
             state["settings"][k] = v
 
-    def _input_dir_now():
-        try:
-            return Path(state.get("input_dir") or input_dir)
-        except Exception:
-            return input_dir
-
     _refresh_settings_from_host()
 
     def _log(line):
@@ -247,7 +222,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         except Exception:
             pass
         return [{"id": im["name"], "name": im["name"], "status": "uploaded",
-                 "original_url": f"/api/file/{im['name']}"} for im in list_input_images(_input_dir_now())]
+                 "original_url": f"/api/file/{im['name']}"} for im in list_input_images(input_dir)]
 
     class _Tee:
         """Tee job-thread stdout into the in-memory log (and real stdout)."""
@@ -408,7 +383,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         return JSONResponse({"running": state["running"], "action": state["action"],
                              "progress": _prog, "log": list(state["log"]),
                              "last_error": state["last_error"], "pages": _pages, "pages_count": len(_pages),
-                             "input_images": list_input_images(_input_dir_now()), "settings": _public_settings(),
+                             "input_images": list_input_images(input_dir), "settings": _public_settings(),
                              "elapsed_s": _elapsed, "last_result": dict(state.get("last_result") or {}),
                              "result_status": (state.get("last_result") or {}).get("status", ""),
                              "result_message": (state.get("last_result") or {}).get("message", ""),
@@ -427,13 +402,13 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
     @app.get("/api/images")
     def api_images(request: Request):
         _require(request)
-        return {"images": list_input_images(_input_dir_now())}
+        return {"images": list_input_images(input_dir)}
 
     @app.post("/api/upload")
     async def api_upload(request: Request, files: list[UploadFile] = File(...)):
         _require(request)
         try:
-            _input_dir_now().mkdir(parents=True, exist_ok=True)
+            input_dir.mkdir(parents=True, exist_ok=True)
         except Exception:
             pass
         saved = []
@@ -442,7 +417,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             if not name:
                 continue
             data = await f.read()
-            (_input_dir_now() / name).write_bytes(data)
+            (input_dir / name).write_bytes(data)
             saved.append(name)
             _log(f"uploaded {name} ({len(data)} bytes)")
         _synced, _replaced = [], []
@@ -471,13 +446,13 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
                      + (f" (replaced: {', '.join(str(x) for x in _replaced)})" if _replaced else ""))
         if saved:
             state["media_rev"] = int(state.get("media_rev") or 0) + 1
-        return {"saved": saved, "count": len(saved), "total": len(list_input_images(_input_dir_now())),
+        return {"saved": saved, "count": len(saved), "total": len(list_input_images(input_dir)),
                 "manifest_synced": [str(x) for x in _synced], "manifest_replaced": [str(x) for x in _replaced]}
 
     @app.get("/api/file/{name}")
     def api_file(request: Request, name: str):
         _require(request)
-        p = _input_dir_now() / _safe_basename(name)
+        p = input_dir / _safe_basename(name)
         if not p.is_file():
             raise HTTPException(status_code=404, detail="file not found")
         return FileResponse(str(p), filename=p.name,
@@ -592,110 +567,6 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             raise HTTPException(status_code=500, detail=str(exc)[:240])
         _log(f"manual import applied: {_n} regions")
         return {"ok": True, "applied": int(_n or 0)}
-
-    def _scan_projects_fallback():
-        _active = dict(state.get("workspace") or {"series": "default", "season": "S1", "chapter": "Ch01"})
-        _out = []
-        _root = None
-        try:
-            _now = _input_dir_now()
-            for _base in (_now.parent, _now.parent.parent):
-                _cand = _base / "projects"
-                if _cand.is_dir():
-                    _root = _cand
-                    break
-        except Exception:
-            _root = None
-        if _root is not None:
-            try:
-                _sdirs = sorted([p for p in _root.iterdir() if p.is_dir()], key=lambda p: p.name.lower())
-            except Exception:
-                _sdirs = []
-            for _sd in _sdirs:
-                try:
-                    _sedirs = sorted([p for p in _sd.iterdir() if p.is_dir()], key=lambda p: p.name.lower())
-                except Exception:
-                    _sedirs = []
-                for _sed in _sedirs:
-                    try:
-                        _chdirs = sorted([p for p in _sed.iterdir() if p.is_dir()], key=lambda p: p.name.lower())
-                    except Exception:
-                        _chdirs = []
-                    for _chd in _chdirs:
-                        _cnt = 0
-                        try:
-                            _mf = _chd / "manifest.json"
-                            if _mf.is_file():
-                                _cnt = len(json.loads(_mf.read_text(encoding="utf-8")).get("pages") or {})
-                        except Exception:
-                            _cnt = 0
-                        if not _cnt:
-                            try:
-                                _cnt = len(list_input_images(_chd / "webui_input"))
-                            except Exception:
-                                _cnt = 0
-                        _out.append({"series": _sd.name, "season": _sed.name, "chapter": _chd.name, "pages_count": int(_cnt or 0)})
-        return {"active": _active, "projects": _out}
-
-    @app.get("/api/projects")
-    def api_projects(request: Request):
-        _require(request)
-        fn = callbacks.get("list_projects")
-        if callable(fn):
-            try:
-                _r = fn() or {}
-            except Exception as exc:
-                raise HTTPException(status_code=500, detail=str(exc)[:240])
-            if isinstance(_r, dict):
-                if isinstance(_r.get("active"), dict):
-                    state["workspace"] = _sanitize_workspace(_r["active"])
-                return _r
-        return _scan_projects_fallback()
-
-    @app.post("/api/projects/select")
-    def api_projects_select(request: Request, payload: dict):
-        _require(request)
-        _triple = _sanitize_workspace(payload)
-        _extra = {}
-        fn = callbacks.get("select_workspace")
-        if callable(fn):
-            try:
-                _r = fn(dict(_triple)) or {}
-            except Exception as exc:
-                return JSONResponse({"ok": False, "error": str(exc)[:240], "active": _triple}, status_code=500)
-            if isinstance(_r, dict):
-                _extra = _r
-                if _r.get("input_dir"):
-                    state["input_dir"] = str(_r["input_dir"])
-                    try:
-                        Path(state["input_dir"]).mkdir(parents=True, exist_ok=True)
-                    except Exception:
-                        pass
-                for _k in ("series", "season", "chapter"):
-                    if _r.get(_k):
-                        _triple[_k] = _sanitize_slug(str(_r[_k]), _triple[_k])
-        state["workspace"] = dict(_triple)
-        _listing = {}
-        _lfn = callbacks.get("list_projects")
-        if callable(_lfn):
-            try:
-                _lr = _lfn() or {}
-                if isinstance(_lr, dict):
-                    _listing = _lr
-            except Exception:
-                _listing = {}
-        if not _listing.get("projects"):
-            _listing = _scan_projects_fallback()
-        _pcount = _extra.get("pages_count")
-        if _pcount is None:
-            for _pr in (_listing.get("projects") or []):
-                if (_pr.get("series"), _pr.get("season"), _pr.get("chapter")) == (_triple["series"], _triple["season"], _triple["chapter"]):
-                    _pcount = _pr.get("pages_count", 0)
-                    break
-        state["media_rev"] = int(state.get("media_rev") or 0) + 1
-        _log(f"workspace selected: {_triple['series']}/{_triple['season']}/{_triple['chapter']}")
-        return {"ok": True, "active": _triple, "input_dir": str(state.get("input_dir") or ""),
-                "pages_count": int(_pcount or 0), "projects": list(_listing.get("projects") or [])}
 
     @app.get("/api/export/{kind}")
     def api_export(request: Request, kind: str):
