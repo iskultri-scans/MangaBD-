@@ -157,6 +157,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
 
     app = FastAPI(title="MangaBD Advanced Web UI")
     lock = threading.Lock()
+    _export_lock = threading.Lock()  # serialize export producers (no concurrent writes)
     state = {
         "running": False,
         "action": "",
@@ -360,6 +361,14 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         if p.exists():
             return HTMLResponse(p.read_text(encoding="utf-8"))
         return HTMLResponse("<html><body><h1>MangaBD Web UI</h1><p>index.html missing next to app.py</p></body></html>")
+
+    def _export_headers(_p):
+        _h = {"Cache-Control": "no-store"}
+        try:
+            _h["Content-Length"] = str(Path(str(_p)).stat().st_size)
+        except Exception:
+            pass
+        return _h
 
     def _public_settings():
         _s = dict(state["settings"])
@@ -587,16 +596,17 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             if _fmt is not None and _fmt not in ("jpeg", "webp", "png"):
                 return JSONResponse({"ok": False, "error": f"unsupported export format '{_fmt}'"}, status_code=400)
         try:
-            if kind == "png":
-                import inspect as _insp_ex
-                try:
-                    _params = list(_insp_ex.signature(fn).parameters.values())
-                    _takes = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL) for p in _params)
-                except (TypeError, ValueError):
-                    _takes = True
-                _p = fn(_fmt) if _takes else fn()
-            else:
-                _p = fn()
+            with _export_lock:
+                if kind == "png":
+                    import inspect as _insp_ex
+                    try:
+                        _params = list(_insp_ex.signature(fn).parameters.values())
+                        _takes = any(p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL) for p in _params)
+                    except (TypeError, ValueError):
+                        _takes = True
+                    _p = fn(_fmt) if _takes else fn()
+                else:
+                    _p = fn()
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)[:240])
         if isinstance(_p, dict):
@@ -605,7 +615,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             _p = next((str(x) for x in _p if isinstance(x, (str, Path))), None)
         if not _p or not Path(str(_p)).is_file():
             raise HTTPException(status_code=404, detail="export produced no file")
-        return FileResponse(str(_p), filename=Path(str(_p)).name)
+        return FileResponse(str(_p), filename=Path(str(_p)).name, headers=_export_headers(_p))
 
     @app.get("/api/export/single/{page_name}")
     def api_export_single(request: Request, page_name: str):
@@ -614,7 +624,8 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
         if fn is None:
             raise HTTPException(status_code=501, detail="single-page .lipi is not wired in this host")
         try:
-            _p = fn(page_name)
+            with _export_lock:
+                _p = fn(page_name)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)[:240])
         if isinstance(_p, dict):
@@ -623,7 +634,7 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
             _p = next((str(x) for x in _p if isinstance(x, (str, Path))), None)
         if not _p or not Path(str(_p)).is_file():
             raise HTTPException(status_code=404, detail="export produced no file")
-        return FileResponse(str(_p), filename=Path(str(_p)).name)
+        return FileResponse(str(_p), filename=Path(str(_p)).name, headers=_export_headers(_p))
 
     @app.get("/api/page-image/{page_id}/{kind}")
     def api_page_image(request: Request, page_id: str, kind: str):
