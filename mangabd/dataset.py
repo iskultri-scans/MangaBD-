@@ -7,38 +7,16 @@ Control Studio Dataset (.jsonl) export and by offline dataset builds.
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 
-_TAG_RE = re.compile(r"\s*\[[^\[\]]*[|/][^\[\]]*\]\s*$")
-_WS_RE = re.compile(r"\s+")
+from .text import is_bengali_text, normalize_pair_key, strip_som_metadata_tags
 
-
-def strip_som_metadata_tags(text):
-    """Strip trailing/standalone SoM metadata tags like ``[শিরোনাম|দৃঢ়]``.
-
-    Only trailing bracket groups containing ``|`` or ``/`` are removed
-    (repeatedly, so stacked tags go too); normal dialogue, punctuation
-    and non-tag brackets are preserved. Standalone tag-only text
-    becomes ``""``. Never raises.
-    """
-    try:
-        t = str(text or "")
-        while True:
-            u = _TAG_RE.sub("", t).strip()
-            if u == t:
-                return t
-            t = u
-    except Exception:
-        return str(text or "")
-
-
-def _norm(text):
-    return _WS_RE.sub(" ", str(text or "")).strip()
-
-
-def _has_bengali(text):
-    return any("\u0980" <= ch <= "\u09ff" for ch in str(text or ""))
+__all__ = [
+    "append_dataset_jsonl",
+    "build_dataset_records",
+    "format_batch_summary",
+    "strip_som_metadata_tags",
+]
 
 
 def _pair_id(source, bengali):
@@ -64,13 +42,12 @@ def build_dataset_records(rows, chapter_label=""):
     for row in rows or []:
         if not isinstance(row, dict):
             continue
-        source = _norm(strip_som_metadata_tags(
-            str(row.get("original_text") or row.get("source") or "")))
-        bengali = _norm(strip_som_metadata_tags(
-            str(row.get("translated_text") or row.get("bengali") or "")))
+        source, bengali = normalize_pair_key(
+            row.get("original_text") or row.get("source") or "",
+            row.get("translated_text") or row.get("bengali") or "")
         if not source or not bengali:
             continue
-        if not _has_bengali(bengali):
+        if not is_bengali_text(bengali):
             continue
         if bengali == source:
             continue
@@ -125,7 +102,7 @@ def append_dataset_jsonl(records, output_path):
             existing_valid += 1
             if rec.get("id"):
                 existing_ids.add(str(rec["id"]))
-            pair = (_norm(rec.get("source") or ""), _norm(rec.get("bengali") or ""))
+            pair = normalize_pair_key(rec.get("source") or "", rec.get("bengali") or "")
             if pair[0] and pair[1]:
                 existing_pairs.add(pair)
     new_records = []
@@ -133,7 +110,7 @@ def append_dataset_jsonl(records, output_path):
         if not isinstance(rec, dict):
             continue
         rid = str(rec.get("id") or "")
-        pair = (_norm(rec.get("source") or ""), _norm(rec.get("bengali") or ""))
+        pair = normalize_pair_key(rec.get("source") or "", rec.get("bengali") or "")
         if (rid and rid in existing_ids) or pair in existing_pairs:
             continue
         new_records.append(rec)
