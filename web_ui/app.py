@@ -156,6 +156,22 @@ def create_app(callbacks=None, input_dir="manga_input", token=None):
     token = token or os.environ.get("MANGABD_WEB_TOKEN", "") or None
 
     app = FastAPI(title="MangaBD Advanced Web UI")
+    # Standalone hosted frontend (e.g. Vercel/GitHub Pages) talks cross-origin
+    # to this Colab backend. CORS is the outermost middleware, so OPTIONS
+    # preflight requests are answered before any route-level token auth.
+    try:
+        from fastapi.middleware.cors import CORSMiddleware
+        _cors_origins = [o.strip() for o in os.environ.get("MANGABD_CORS_ORIGINS", "*").split(",") if o.strip()] or ["*"]
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=_cors_origins,
+            allow_credentials=False,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["Content-Disposition", "Content-Length"],
+        )
+    except Exception:
+        pass
     lock = threading.Lock()
     _export_lock = threading.Lock()  # serialize export producers (no concurrent writes)
     state = {

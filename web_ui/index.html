@@ -216,7 +216,8 @@
       <div class="htitle">MangaBD Studio</div>
       <div class="hsub">V12 Control Console</div>
     </div>
-    <div class="pill" id="connPill"><span class="dot"></span><span id="connText">Online</span></div>
+    <div class="pill" id="connPill" style="cursor:pointer" title="Backend connection"><span class="dot"></span><span id="connText">Online</span></div>
+    <button class="iconbtn" id="btnServer" title="Backend connection" aria-label="Backend connection" style="margin-left:8px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></svg></button>
   </header>
   <div id="connBanner" class="connbanner" hidden><span>Connection lost — retrying...</span><button id="btnRetry">Retry</button></div>
 
@@ -450,6 +451,23 @@
     </div>
   </div>
 
+  <div id="backendModal" class="lb" hidden>
+    <div class="confirm-card">
+      <h3>Backend Connection</h3>
+      <p class="mut">Hosted frontend? Paste your Colab backend URL (Cloudflare tunnel). Leave empty for same-origin.</p>
+      <label class="fld" for="backendUrl">Backend URL</label>
+      <input type="text" id="backendUrl" placeholder="https://xxxx.trycloudflare.com" autocomplete="off">
+      <label class="fld" for="backendToken">Access Token <span class="opt">(optional, session only — never saved to localStorage)</span></label>
+      <input type="password" id="backendToken" placeholder="Only if backend token is enabled" autocomplete="off">
+      <p class="mut" id="backendMsg" style="margin:8px 0 0"></p>
+      <div class="btnrow">
+        <button class="btn" id="btnBackendDisconnect">Disconnect (Local)</button>
+        <button class="btn primary" id="btnBackendConnect">Connect &amp; Test</button>
+      </div>
+      <button class="btn" id="btnBackendClose" style="margin-top:8px">Close</button>
+    </div>
+  </div>
+
   <div id="toast" role="status"></div>
 </div>
 
@@ -458,7 +476,11 @@
 <input type="hidden" id="togNewState" value="0">
 <script>
 "use strict";
-var TOKEN = localStorage.getItem("mbd_token") || "";
+var TOKEN = "";
+try { TOKEN = sessionStorage.getItem("mbd_token_session") || ""; } catch (e) {}
+if (!TOKEN) { try { TOKEN = localStorage.getItem("mbd_token") || ""; } catch (e) {} }
+var apiBase = "";
+try { apiBase = (localStorage.getItem("mbd_backend_url") || "").replace(/\/+$/, ""); } catch (e) {}
 var previewMode = "final";
 var prevRunning = false;
 
@@ -467,7 +489,12 @@ function tokHeaders(extra) {
   if (TOKEN) h["X-Access-Token"] = TOKEN;
   return h;
 }
+function apiUrl(url) {
+  if (!apiBase || !url || url.charAt(0) !== "/") return url;
+  return apiBase + url;
+}
 function withToken(url) {
+  url = apiUrl(url);
   if (!TOKEN) return url;
   return url + (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(TOKEN);
 }
@@ -478,14 +505,14 @@ function withRev(url) {
 function apiFail(resp) {
   if (resp.status === 401) {
     var t = prompt("Access token required:");
-    if (t) { TOKEN = t; localStorage.setItem("mbd_token", t); loadStatus(); }
+    if (t) { TOKEN = t; try { sessionStorage.setItem("mbd_token_session", t); localStorage.removeItem("mbd_token"); } catch (e) {} loadStatus(); }
     return true;
   }
   return false;
 }
 async function apiJson(url, opts) {
   opts = opts || {}; opts.headers = tokHeaders(opts.headers);
-  var r = await fetch(url, opts);
+  var r = await fetch(apiUrl(url), opts);
   if (apiFail(r)) throw new Error("auth");
   return r.json();
 }
@@ -496,6 +523,62 @@ function showToast(msg) {
   el.classList.add("show");
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(function () { el.classList.remove("show"); }, 2400);
+}
+/* backend connection (standalone hosted frontend) */
+function openBackendModal() {
+  document.getElementById("backendUrl").value = apiBase || "";
+  document.getElementById("backendToken").value = "";
+  document.getElementById("backendMsg").textContent = "";
+  document.getElementById("backendModal").hidden = false;
+}
+function closeBackendModal() { document.getElementById("backendModal").hidden = true; }
+function backendMsg(text, ok) {
+  var el = document.getElementById("backendMsg");
+  el.textContent = text;
+  el.style.color = ok ? "#34d399" : "#fda4af";
+}
+async function probeBackend(url, token) {
+  var headers = {};
+  if (token) headers["X-Access-Token"] = token;
+  var r = await fetch(url + "/api/status", { headers: headers });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+document.getElementById("btnServer").onclick = openBackendModal;
+document.getElementById("connPill").onclick = openBackendModal;
+document.getElementById("btnBackendClose").onclick = closeBackendModal;
+document.getElementById("backendModal").addEventListener("click", function (e) { if (e.target === e.currentTarget) closeBackendModal(); });
+document.getElementById("btnBackendDisconnect").onclick = function () {
+  apiBase = ""; TOKEN = "";
+  try { localStorage.removeItem("mbd_backend_url"); localStorage.removeItem("mbd_token"); sessionStorage.removeItem("mbd_token_session"); } catch (e) {}
+  closeBackendModal();
+  showToast("Disconnected - local (same-origin) mode");
+  loadStatus();
+};
+document.getElementById("btnBackendConnect").onclick = async function () {
+  var url = document.getElementById("backendUrl").value.trim().replace(/\/+$/, "");
+  var token = document.getElementById("backendToken").value.trim();
+  if (url && !/^https?:\/\//i.test(url)) { backendMsg("Enter a full URL starting with https:// (or leave empty for same-origin)", false); return; }
+  backendMsg("Connecting...", true);
+  try {
+    await probeBackend(url, token);
+  } catch (e) {
+    backendMsg("Connection failed: " + e + " - backend URL/token unchanged", false);
+    return;
+  }
+  apiBase = url; TOKEN = token;
+  try {
+    if (url) localStorage.setItem("mbd_backend_url", url); else localStorage.removeItem("mbd_backend_url");
+    if (token) sessionStorage.setItem("mbd_token_session", token); else sessionStorage.removeItem("mbd_token_session");
+    localStorage.removeItem("mbd_token");
+  } catch (e) {}
+  backendMsg("Connected", true);
+  closeBackendModal();
+  showToast("Backend connected");
+  loadStatus();
+};
+if (!apiBase && (location.protocol === "file:" || /\.vercel\.app$/.test(location.hostname) || /\.github\.io$/.test(location.hostname))) {
+  setTimeout(function () { showToast("Tap Server (top right) to connect your Colab backend"); }, 900);
 }
 /* tabs */
 document.querySelectorAll("nav button").forEach(function (b) {
