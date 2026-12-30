@@ -1,5 +1,12 @@
 """MangaBD pure-stdlib helpers (text, dataset, atomic ZIP publishing)."""
 
+from .cache import (
+    compute_page_render_hash,
+    format_cache_summary,
+    load_render_cache,
+    plan_pages_to_render,
+    save_render_cache,
+)
 from .dataset import (
     append_dataset_jsonl,
     build_dataset_records,
@@ -25,13 +32,18 @@ __all__ = [
     "atomic_tmp_for",
     "build_dataset_records",
     "check_region",
+    "compute_page_render_hash",
     "compute_safe_inset",
     "find_best_contour_wrap",
     "format_batch_summary",
+    "format_cache_summary",
     "format_qa_summary",
     "is_bengali_text",
+    "load_render_cache",
     "normalize_pair_key",
+    "plan_pages_to_render",
     "row_widths_from_binary_mask",
+    "save_render_cache",
     "score_layout",
     "slice_width_ratios",
     "strip_som_metadata_tags",

@@ -1,0 +1,25 @@
+# EXPERIMENT_LOG — MangaBD Experimental যাত্রা
+
+> সংক্ষিপ্ত লগ: `mangabd-experimental` (Step 1–3) → `mangabd-experimental-2` (Experiment 1–3)।
+> প্রতিটি ধাপ pure-stdlib মডিউল + unittest দিয়ে যাচাই করা; `main` (`7cd5c85`) অপরিবর্তিত।
+
+## ধাপসমূহ
+
+| ধাপ | কমিট | কী করা হলো |
+|---|---|---|
+| Step 1 | `23d905d` | Dead-code cleanup: 29 → 24 cells (−2,854 lines); idx14/17/19/22/27 removed, idx20-তে `qa_validate_bengali` inline |
+| Step 2 | `54971d1` | `mangabd/dataset.py`: JSONL collector (SHA-256 dedupe, atomic append) + Studio **Dataset (.jsonl)** বোতাম + ১-লাইনের **Batch Summary** |
+| Step 3 | `4d5181f` | `mangabd/text.py` (canonical text helpers) + `mangabd/zipio.py` (atomic ZIP) + `tests/verify_notebook.py` হেলথ চেক + Bengali README |
+| Experiment 1 | `cbd7d14` | `mangabd/typeset.py`: curved-bubble contour typesetting — oval profile wrap স্কোর **83.12** বনাম flat greedy **−12.47** (একই oval bubble-এ); Studio-তে opt-in `ENABLE_CONTOUR_TYPESET=True` |
+| Experiment 2 | `bb7616c` | `mangabd/qa_gate.py`: pre-export quality gate — `untranslated_english`, `empty_bubble`, `leaked_som_tag`, `repetition_collapse`, `duplicate_consecutive`, `overflow_risk` অডিট + Studio-তে `QA Gate:` সামারি |
+| Experiment 3 | (এই কমিট) | `mangabd/cache.py`: smart render hash — পেজ-প্রতি SHA-256 (bbox/text/style/font/ink/shape + opts); ১ অক্ষর বদলালে শুধু সেই পেজ dirty, বাকি skip |
+
+## Colab-এ যাচাইয়ের চেকলিস্ট (৫টি)
+
+- [ ] **Fresh full run:** Upload → 1-Pass SoM → Apply Translation → Inpaint + Render — console-এ `Batch done: N/N rendered · …` আর তারপর `QA Gate: …` দুটো লাইনই দেখা যায়, কোনো `Render failed` নেই।
+- [ ] **Contour দেখা:** একটি bubble পেজে oval বাবলে লেখা বাবলের আকৃতি মেনে বসেছে কি না; title/sfx অঞ্চল rect-ই আছে কি না (`ENABLE_CONTOUR_TYPESET` toggle করে তুলনা করুন)।
+- [ ] **Dataset export:** Studio-র **Dataset (.jsonl)** বোতামে ক্লিক — `dataset_<session>.jsonl` ডাউনলোড হয়, প্রতিটি লাইন valid JSON, duplicate pairs নেই; দ্বিতীয়বার ক্লিক করলে `+0 new` দেখায়।
+- [ ] **QA gate দৃশ্যতা:** ইচ্ছাকৃতভাবে একটি English-only অনুবাদ রেখে render করুন — `QA Gate:` সামারিতে সঠিক page/region-এ `untranslated_english` দেখা যায় কি না।
+- [ ] **Cache module smoke test:** Colab-এ `from mangabd.cache import compute_page_render_hash, plan_pages_to_render` চালিয়ে একই পেজ দুবার hash করে একই মান পান কি না, আর ১টি বাবল বদলালে শুধু সেই পেজ dirty হয় কি না।
+
+> নোট: `cache.py` এখনো notebook-এর render path-এ ওয়ার্ড করা হয়নি (শুধু মডিউল + টেস্ট) — Colab যাচাইয়ের পর পরের ধাপে `render_page`-এ `plan_pages_to_render` ওয়ারিং করা হবে।
