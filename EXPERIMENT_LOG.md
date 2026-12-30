@@ -12,7 +12,14 @@
 | Step 3 | `4d5181f` | `mangabd/text.py` (canonical text helpers) + `mangabd/zipio.py` (atomic ZIP) + `tests/verify_notebook.py` হেলথ চেক + Bengali README |
 | Experiment 1 | `cbd7d14` | `mangabd/typeset.py`: curved-bubble contour typesetting — oval profile wrap স্কোর **83.12** বনাম flat greedy **−12.47** (একই oval bubble-এ); Studio-তে opt-in `ENABLE_CONTOUR_TYPESET=True` |
 | Experiment 2 | `bb7616c` | `mangabd/qa_gate.py`: pre-export quality gate — `untranslated_english`, `empty_bubble`, `leaked_som_tag`, `repetition_collapse`, `duplicate_consecutive`, `overflow_risk` অডিট + Studio-তে `QA Gate:` সামারি |
-| Experiment 3 | (এই কমিট) | `mangabd/cache.py`: smart render hash — পেজ-প্রতি SHA-256 (bbox/text/style/font/ink/shape + opts); ১ অক্ষর বদলালে শুধু সেই পেজ dirty, বাকি skip |
+| Experiment 3 | `dd2f314` | `mangabd/cache.py`: smart render hash — পেজ-প্রতি SHA-256 (bbox/text/style/font/ink/shape + opts); ১ অক্ষর বদলালে শুধু সেই পেজ dirty, বাকি skip |
+| Experiment 4 | (এই কমিট) | `mangabd/reading_order.py` (panel + tier grouping, RTL/LTR) + `mangabd/glossary.py` (term extraction, prompt block, consistency audit) |
+
+## Experiment 4 — Reading Order & Glossary
+
+- `mangabd/reading_order.py`: `panel_id` থাকলে panel-প্রথম গ্রুপিং, নাহলে vertical-overlap **tier** গ্রুপিং (naive y-sort নয়); tier-এর ভেতরে center-x অনুযায়ী RTL (manga) / LTR (manhwa); tall strip (`height > width*2`) heuristic-এ `ltr`।
+- `mangabd/glossary.py`: recurring honorific (`-kun`/`-chan`/…) ও capitalized phrase extraction, token-efficient `Keep these terms consistent: …` prompt block, source-এ term থাকলেও Bengali-তে expected rendering না থাকলে `glossary_mismatch` issue (qa_gate আকারের dict), atomic JSON load/save।
+- Notebook-এ এখনো wiring হয়নি — এই ধাপে শুধু মডিউল + টেস্ট (পরের ধাপে Studio/SoM prompt-এ সংযোগ)।
 
 ## Colab-এ যাচাইয়ের চেকলিস্ট (৫টি)
 
