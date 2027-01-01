@@ -47,23 +47,13 @@ MangaBD-/
 │   ├── test_text.py                  # mangabd.text ইউনিট টেস্ট
 │   ├── test_dataset.py               # mangabd.dataset ইউনিট টেস্ট
 │   └── test_zipio.py                 # mangabd.zipio ইউনিট টেস্ট
-├── assets/
-│   └── fonts/
-│       ├── NotoSansJP[wght].ttf      # ভেন্ডর করা JP ফলব্যাক ফন্ট
-│       └── OFL-NotoSansJP.txt
-└── models/                           # ~139 MB ভেন্ডর করা লোকাল OCR ওজন
-    ├── kellenok/
-    │   ├── det/manga_det_v0.2.onnx
-    │   ├── rec/manga_rec_v0.2.onnx
-    │   └── ppocrv6_dict.txt
-    └── baberu/
-        ├── onnx/vision_int4.onnx
-        ├── onnx/decoder_prefill_int8.onnx
-        ├── onnx/decoder_step_int8.onnx
-        └── tokenizer/{tokenizer_config.json, vocab.json}
+└── assets/
+    └── fonts/
+        ├── NotoSansJP[wght].ttf      # ভেন্ডর করা JP ফলব্যাক ফন্ট
+        └── OFL-NotoSansJP.txt
 ```
 
-> বাংলা স্টাইল ফন্টগুলো (`assets/fonts/`-এ) রিপোতে বাল্ক আকারে রাখা হয় না — প্রথম রেন্ডারে Colab-এ অটো-ডাউনলোড হয়ে ডিস্কে ক্যাশ হয় (বিস্তারিত: ফন্ট ম্যাপিং টেবিল)।
+> বাংলা স্টাইল ফন্টগুলো (`assets/fonts/`-এ) রিপোতে বাল্ক আকারে রাখা হয় না — প্রথম রেন্ডারে Colab-এ অটো-ডাউনলোড হয়ে ডিস্কে ক্যাশ হয় (বিস্তারিত: ফন্ট ম্যাপিং টেবিল)। লোকাল OCR ওজন (`PaddleOCR-VL-1.8`/`Qwen2.5-VL`) HF Hub থেকে লোড হয় — পুরনো vendored ONNX বান্ডল সরানো হয়েছে।
 
 ---
 
