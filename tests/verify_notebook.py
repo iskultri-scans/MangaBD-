@@ -157,6 +157,21 @@ def main():
         check("monitored wrapper/base parameter drift", not drift,
               "; ".join(drift) if drift else "all monitored pairs in sync")
 
+    # ---- mangabd package: stdlib-only import check ----
+    try:
+        if str(ROOT) not in sys.path:
+            sys.path.insert(0, str(ROOT))
+        import mangabd
+        import mangabd.dataset  # noqa: F401
+        import mangabd.text  # noqa: F401
+        import mangabd.zipio  # noqa: F401
+        _heavy = [m for m in ("torch", "cv2", "easyocr", "transformers") if m in sys.modules]
+        _missing = [n for n in mangabd.__all__ if not callable(getattr(mangabd, n, None))]
+        check("mangabd package imports (stdlib only)", not _heavy and not _missing,
+              f"heavy loaded: {_heavy}" if _heavy else (f"missing exports: {_missing}" if _missing else f"{len(mangabd.__all__)} exports"))
+    except Exception as exc:
+        check("mangabd package imports (stdlib only)", False, str(exc)[:140])
+
     print("-" * 64)
     if FAILURES:
         print(f"RESULT: FAIL ({len(FAILURES)} check(s) failed)")

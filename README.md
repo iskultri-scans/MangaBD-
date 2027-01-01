@@ -20,9 +20,9 @@ MangaBD V12 একটি সিঙ্গল-নোটবুক বাংলা �
 | ক্লিন মাস্ক | Smart Color Mask (`LAB` বর্ডার-রিং মডেল) + Bubble Border Guard (বাবল আউটলাইন সুরক্ষা) + Soft Inpaint Feathering — স্কাই/ক্রেডিট/কভারে ভুয়া বক্স আঁকে না |
 | `1-Pass Detect + SoM` | `Qwen3-VL-8B` (`qwen3-vl:8b-instruct`, ডিফল্ট) দিয়ে এক ধাপে ডিটেকশন + OCR + কনটেক্সট; লম্বা ম্যানহোয়া স্ট্রিপের জন্য **vertical overlapping chunking**; anti-hallucination ও **repetition-collapse guard**; ব্যর্থ পেজে রিট্রাই |
 | ইনপেইন্টিং | `LaMa Large` — ওয়ার্ম-আপের পর প্রায় `~1.1s/page` |
-| বাংলা রেন্ডার | HarfBuzz শেপিং (যুক্তাক্ষর/কার ভাঙে না) + `LIPI_STYLE_FONT_MAP` অনুযায়ী **৬টি LipiManga Studio ফন্ট পরিবার** — স্টাইল অনুযায়ী অটো-নির্বাচিত, Colab-এ প্রথম রেন্ডারে অটো-ক্যাশ হয় |
+| বাংলা রেন্ডার | HarfBuzz শেপিং (যুক্তাক্ষর/কার ভাঙে না) — ডাইরেক্ট রেন্ডার সবসময় অরিজিনাল **Noto Sans Bengali** Regular/Bold ব্যবহার করে; ৬টি LipiManga Studio ফন্ট পরিবার (`LIPI_STYLE_FONT_MAP`) শুধু `.lipi` এক্সপোর্টে এম্বেড হয় |
 | ডুয়াল UI সিস্টেম | (১) মূল Colab **Control Studio** (`ipywidgets`, Cell 25) আর (২) Cloudflare দিয়ে প্রকাশিত **Dark SVG Mobile Web App** (`web_ui/`, Cell 28 লঞ্চার) |
-| ওয়ার্কস্পেস | **Series / Season / Chapter** আইসোলেটেড ওয়ার্কস্পেস (`projects/<series>/<season>/<chapter>/`) — চ্যাপ্টার বদলালে পেজ/ম্যানিফেস্ট কখনো গুলে যায় না |
+| ডেটাসেট সংগ্রহ | **Dataset (.jsonl)** স্টুডিও এক্সপোর্ট — পরিষ্কার, ডিডুপ করা translation pairs (`mangabd/dataset.py`, SHA-256 dedupe); প্রতিটি ব্যাচ শেষে ১-লাইনের **Batch Summary** |
 | ওয়াটারমার্ক | নন-ডেস্ট্রাকটিভ Telegram ওয়াটারমার্ক — শুধু এক্সপোর্ট-টাইম PNG/WebP/JPEG ZIP-এ, অরিজিনাল ও `.lipi` লেয়ারে কখনোই নয় |
 | এক্সপোর্ট স্যুট | `.lipi` (`per_region` clean layers, LipiManga Studio), `Single-Page .LIPI`, `.lipi.json` Sidecars, `WebP q88` / `JPEG q90` / `PNG` ZIP |
 
@@ -32,12 +32,21 @@ MangaBD V12 একটি সিঙ্গল-নোটবুক বাংলা �
 
 ```text
 MangaBD-/
-├── MangaBD_V12.ipynb                 # মূল পাইপলাইন নোটবুক (Colab #1): Cells 1–27 + Web UI লঞ্চার (Cell 28)
+├── MangaBD_V12.ipynb                 # মূল পাইপলাইন নোটবুক (Colab #1): 24 cells (trimmed experimental)
 ├── MangaBD_VLM_Server_Colab.ipynb    # SoM VLM সার্ভার নোটবুক (Colab #2): Ollama + Cloudflare টানেল
 ├── README.md                         # এই ডকুমেন্টেশন
 ├── web_ui/
 │   ├── app.py                        # FastAPI ব্যাকএন্ড (থিন র‍্যাপার; routes নিচে)
 │   └── index.html                    # ডার্ক SVG-only মোবাইল ওয়েব অ্যাপ
+├── mangabd/                          # pure-stdlib প্যাকেজ (কোনো ভারী import নেই)
+│   ├── text.py                       # SoM ট্যাগ স্ট্রিপ, বাংলা যাচাই, pair normalization
+│   ├── dataset.py                    # JSONL ডেটাসেট সংগ্রহ + ব্যাচ সামারি
+│   └── zipio.py                      # অ্যাটমিক ZIP পাবলিশিং (temp + CRC + replace)
+├── tests/
+│   ├── verify_notebook.py            # ২-সেকেন্ড হেলথ চেক (JSON/AST/emoji/drift)
+│   ├── test_text.py                  # mangabd.text ইউনিট টেস্ট
+│   ├── test_dataset.py               # mangabd.dataset ইউনিট টেস্ট
+│   └── test_zipio.py                 # mangabd.zipio ইউনিট টেস্ট
 ├── assets/
 │   └── fonts/
 │       ├── NotoSansJP[wght].ttf      # ভেন্ডর করা JP ফলব্যাক ফন্ট
@@ -85,19 +94,18 @@ MangaBD-/
 
 ### C) প্রতিদিনের কাজের নিয়ম (Step 1 → Step 2 → Step 3)
 
-1. **Chapter Switcher** — সিরিজ/সিজন/চ্যাপ্টার বেছে নিন (ডিফল্ট: `default / S1 / Ch01`)।
-2. **Upload** — পেজগুলো আপলোড করুন (নতুন নামে একই ফাইলের বদলে অন্য ছবি আপলোড করলে পেজটি অটো-রিপ্লেস হয়)।
-3. **Step 1 — Detect & OCR / SoM:** `Detect + OCR` (লোকাল), অথবা `1-Pass Detect + SoM` (VLM), ব্যর্থ পেজে `Retry Failed`।
-4. **Step 2 — Translation:** `Copy AI Payload`-এ ১-ট্যাপে ক্লিপবোর্ডে কপি → যেকোনো AI অ্যাপে পেস্ট করে অনুবাদ → `Paste` + `Apply Translation`। বিকল্প: `Download ai_text_export.txt` ফাইল-ওয়ার্কফ্লো, অথবা Advanced Settings-এ ইঞ্জিন `OpenRouter` করে `Auto Translate`।
-5. **Step 3 — Inpaint & Render** (অথবা এক ধাপে `Run Full Pipeline`; ম্যানুয়াল ইঞ্জিন হলে পাইপলাইন Step 2-এর জন্য থামবে)।
-6. **Preview Lightbox** — পেজ ধরে ধরে দেখুন, ভুল থাকলে Single-Page `.LIPI` ফিক্স করুন।
-7. **Export** — প্রকাশের জন্য `WebP`/`JPEG` ZIP, আর্কাইভের জন্য `.lipi` / `PNG`।
+1. **Upload** — পেজগুলো আপলোড করুন (নতুন ছবি একই ফাইলের নামে আপলোড করলে পেজটি অটো-রিপ্লেস হয়; নতুন চ্যাপ্টারের জন্য **New Session** চাপুন)।
+2. **Step 1 — Detect & OCR / SoM:** `Detect + OCR` (লোকাল), অথবা `1-Pass Detect + SoM` (VLM), ব্যর্থ পেজে `Retry Failed`।
+3. **Step 2 — Translation:** `Copy AI Payload`-এ ১-ট্যাপে ক্লিপবোর্ডে কপি → যেকোনো AI অ্যাপে পেস্ট করে অনুবাদ → `Paste` + `Apply Translation`। বিকল্প: `Download ai_text_export.txt` ফাইল-ওয়ার্কফ্লো, অথবা Advanced Settings-এ ইঞ্জিন `OpenRouter` করে `Auto Translate`।
+4. **Step 3 — Inpaint & Render** (অথবা এক ধাপে `Run Full Pipeline`; ম্যানুয়াল ইঞ্জিন হলে পাইপলাইন Step 2-এর জন্য থামবে)। শেষে ১-লাইনের **Batch Summary** দেখাবে (যেমন `Batch done: 10/10 rendered · 0 failed · 2m 08s`)।
+5. **Preview Lightbox** — পেজ ধরে ধরে দেখুন, ভুল থাকলে Single-Page `.LIPI` ফিক্স করুন।
+6. **Export** — প্রকাশের জন্য `WebP`/`JPEG` ZIP, আর্কাইভের জন্য `.lipi` / `PNG`; ডেটাসেটের জন্য স্টুডিওর **Dataset (.jsonl)** বোতাম।
 
 ---
 
 ## ফন্ট ম্যাপিং টেবিল (`LIPI_STYLE_FONT_MAP`)
 
-ডাইরেক্ট রেন্ডার এখন `.lipi`-এর সাথেই একই ফন্ট ব্যবহার করে — স্টাইল অনুযায়ী অটো-নির্বাচিত হয় (`resolve_style_font_path`), LipiManga Studio-তে ম্যানুয়ালি ফন্ট বদলাতে হয় না।
+এই ম্যাপিংটি **`.lipi` এক্সপোর্টে** ব্যবহৃত হয় (LipiManga Studio-তে প্রতিটি স্টাইল তার নিজের ফন্টে দেখায়)। ডাইরেক্ট Colab রেন্ডার এগুলো ব্যবহার করে **না** — ওটা সবসময় অরিজিনাল config **Noto Sans Bengali** Regular/Bold ব্যবহার করে (সবচেয়ে ক্রিস্প ফলাফলের জন্য); `style_tag` প্যারামিটার শুধু signature-সামঞ্জস্যের জন্য accepted থাকে।
 
 | `style_tag` | Font Family | Weight | Style | Scale |
 |---|---|---|---|---|
@@ -111,9 +119,8 @@ MangaBD-/
 
 অ্যালিয়াস: `narrator` → `narration`, `bubble` → `normal`। অজানা ট্যাগ → `normal` (Noto Sans Bengali)।
 
-- `.ttf` ফাইলগুলো প্রথম প্রয়োজনেই অফিসিয়াল Google Fonts GitHub থেকে একবার ডাউনলোড হয়ে `assets/fonts/`-এ ক্যাশ হয় (cwd অথবা `/content/MangaBD-/assets/fonts/`)।
-- ভেরিয়েবল ফন্টে (Alkatra, Noto প্যারिवार) বোল্ড রিকোয়েস্টে weight axis সেট হয়।
-- ফাইল না পাওয়া গেলে / অফলাইনে থাকলে নিরাপদে `Noto Sans Bengali`-তে ফলব্যাক হয় — রেন্ডার কখনো থামে না।
+- `.lipi` এক্সপোর্ট স্টাইল ফ্যামিলির নাম এম্বেড করে; LipiManga Studio নিজে সেই ফন্ট লোড/ডাউনলোড করে।
+- ডাইরেক্ট রেন্ডারের জন্য config **Noto Sans Bengali** Regular/Bold অপরিহার্য; ফাইল না পাওয়া গেলে রেন্ডার নিরাপদে PIL ডিফল্টে ফলব্যাক হয় (একবার loud WARN সহ) — রেন্ডার কখনো থামে না।
 
 ---
 
@@ -161,7 +168,8 @@ MangaBD-/
 
 - **API key সুরক্ষিত:** SoM API key ও OpenRouter key ব্রাউজারের `localStorage`-এ কখনো সেভ হয় না (শুধু URL/মডেল/টগল প্রেফারেন্স ও ঐচ্ছিক ওয়েব অ্যাক্সেস টোকেন থাকে); `/api/settings` রেসপন্স থেকে OpenRouter key সবসময় বাদ দিয়ে পাঠানো হয় (write-only)।
 - **ঐচ্ছিক অ্যাক্সেস টোকেন:** পরিবেশ ভেরিয়েবল `MANGABD_WEB_TOKEN` (অথবা নোটবুকে `WEB_UI_TOKEN`) সেট করলে সব `/api/*` রিকোয়েস্টে `X-Access-Token` হেডার অথবা `?token=` লাগবে — পাবলিক টানেলে চালালে ব্যবহার করুন।
-- **API রুটস:** `/`, `/api/status`, `/api/images`, `/api/upload`, `/api/file/{name}`, `/api/run/{action}`, `/api/settings`, `/api/settings/test`, `/api/manual/export`, `/api/manual/payload`, `/api/manual/import`, `/api/projects`, `/api/projects/select`, `/api/export/{kind}`, `/api/export/single/{page_name}`, `/api/page-image/{page_id}/{kind}`।
+- **API রুটস:** `/`, `/api/status`, `/api/images`, `/api/upload`, `/api/file/{name}`, `/api/run/{action}`, `/api/settings`, `/api/settings/test`, `/api/manual/export`, `/api/manual/payload`, `/api/manual/import`, `/api/export/{kind}`, `/api/export/single/{page_name}`, `/api/page-image/{page_id}/{kind}`।
+- **টেস্ট চালানো:** `python3 tests/verify_notebook.py` (২-সেকেন্ড হেলথ চেক: JSON/AST/ইমোজি/ড্রিফট-স্ক্যান + `mangabd` stdlib-only ইমপোর্ট যাচাই) এবং `python3 -m unittest discover -s tests -p "test_*.py" -v` (`mangabd.text`/`dataset`/`zipio`-এর ইউনিট টেস্ট)।
 - **মোবাইল এডিটিং নিয়ম:** Android/Termux-এ এডিটের সময় `pip install`, `apt-get`, মডেল ডাউনলোড বা ভারী runtime import (`torch`, `cv2` ইত্যাদি) চালাবেন না — শুধু হালকা চেক (`python3 -m json.tool`, `ast.parse`, `node --check`, `git`) ব্যবহার করুন; ভারী রানটাইম টেস্ট Colab/Kaggle-এ করুন।
 
 ---
