@@ -1,8 +1,10 @@
 """Smart 1-page render cache (pure stdlib).
 
 Deterministic per-page render hashes over the exact inputs that affect
-pixels (region bbox, translated text, style tag, font size, ink color,
-bubble shape, plus render options). Unchanged pages can then be
+pixels (region bbox, translated text, style tag, ink color, bubble
+shape, plus render options). The computed ``font_size`` is deliberately
+excluded: render_page writes it back into the rows after rendering, so
+including it would change the hash on every run. Unchanged pages can then be
 skipped on re-render; editing one bubble invalidates only its page.
 Cache persistence is atomic (temp file + ``os.replace``) and lenient:
 missing/corrupt cache files degrade to an empty dict, never an error.
@@ -39,16 +41,6 @@ def _norm_bbox(row):
     return []
 
 
-def _norm_font_size(value):
-    if value is None or value == "":
-        return ""
-    try:
-        f = float(value)
-        return str(int(f)) if f == int(f) else str(f)
-    except Exception:
-        return str(value).strip()
-
-
 def _norm_ink(value):
     if value is None or value == "":
         return ""
@@ -69,7 +61,10 @@ def _canonical_row(row):
         "bbox": _norm_bbox(row),
         "translated_text": _norm_text(row.get("translated_text") or row.get("bengali") or ""),
         "style_tag": str(row.get("style_tag") or "").strip().lower(),
-        "font_size": _norm_font_size(row.get("font_size") or row.get("fontSize") or ""),
+        # NOTE: font_size is deliberately EXCLUDED — render_page writes the
+        # computed font_size back into translation_df after rendering, so
+        # including it would change the hash on every run and defeat the
+        # cache. It is an output, not a render input.
         "ink_color": _norm_ink(row.get("ink_color") or row.get("text_color") or ""),
         "shape": str(row.get("shape") or "").strip().lower(),
     }

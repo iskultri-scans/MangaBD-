@@ -39,13 +39,22 @@ class TestHash(unittest.TestCase):
         self.assertEqual(h1, h2)
         self.assertEqual(len(h1), 16)
 
+    def test_font_size_writeback_does_not_change_hash(self):
+        # render_page writes the computed font_size back into the rows after
+        # rendering; that output must not invalidate the cache on re-runs.
+        rows = [_row(font_size=24)]
+        before = compute_page_render_hash(rows)
+        rows[0]["font_size"] = 37
+        self.assertEqual(before, compute_page_render_hash(rows))
+        rows[0]["font_size"] = 11
+        self.assertEqual(before, compute_page_render_hash(rows))
+
     def test_each_field_changes_hash(self):
         base = compute_page_render_hash([_row()])
         for changed in [
             _row("হ্যালো বন্ধু!"),                       # text edit
             _row(bbox=(10, 10, 120, 60)),                # bbox move
             _row(style_tag="shout"),                     # style
-            _row(font_size=30),                          # font size
             _row(ink_color=(255, 0, 0)),                 # ink
             _row(shape="rect"),                          # shape
         ]:
@@ -85,6 +94,14 @@ class TestPlan(unittest.TestCase):
         dirty, skipped, _ = plan_pages_to_render(pages, hashes, force=True)
         self.assertEqual(sorted(dirty), ["01.jpg", "02.jpg", "03.jpg"])
         self.assertEqual(skipped, [])
+
+    def test_font_size_writeback_keeps_pages_skipped(self):
+        pages = self._pages()
+        _, _, hashes = plan_pages_to_render(pages, {})
+        edited = {pg: [dict(r, font_size=37) for r in rows] for pg, rows in pages.items()}
+        dirty, skipped, _ = plan_pages_to_render(edited, hashes)
+        self.assertEqual(dirty, [])
+        self.assertEqual(sorted(skipped), ["01.jpg", "02.jpg", "03.jpg"])
 
     def test_unchanged_all_skipped(self):
         pages = self._pages()
